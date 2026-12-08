@@ -1,0 +1,125 @@
+"""Pydantic schemas for the basic chat API and SSE reply events."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+NonEmptyStr = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1),
+]
+
+MessageRole = Literal["user", "character"]
+MessageStatus = Literal["completed", "pending", "failed"]
+RetryStatus = Literal["pending"]
+
+
+class CreateMessageRequest(BaseModel):
+    """Request body for POST /api/chat/messages."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    content: NonEmptyStr = Field(
+        description="User message text; whitespace-only values are rejected.",
+    )
+
+
+class ErrorObject(BaseModel):
+    """Machine code plus user-safe Russian message."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str
+    message: str
+
+
+class Message(BaseModel):
+    """Single conversation message as returned by the API."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    role: MessageRole
+    content: str
+    status: MessageStatus
+    reply_to_message_id: str | None = None
+    error: ErrorObject | None = None
+    created_at: datetime
+
+
+class MessageResponse(BaseModel):
+    """Wrapper returned after persisting a user message."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message: Message
+
+
+class MessageListResponse(BaseModel):
+    """Chronological conversation history."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    messages: list[Message]
+
+
+class RetryAcceptedResponse(BaseModel):
+    """Response for POST /api/chat/messages/{messageId}/retry."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message_id: str
+    status: RetryStatus = "pending"
+    stream_url: str = Field(
+        description="Relative URL to the SSE reply stream endpoint.",
+    )
+
+
+class ErrorResponse(BaseModel):
+    """Standard error envelope."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    error: ErrorObject
+
+
+class ReplyStartedEvent(BaseModel):
+    """SSE ``reply_started`` payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message_id: str
+    reply_message_id: str
+
+
+class ReplyChunkEvent(BaseModel):
+    """SSE ``reply_chunk`` payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message_id: str
+    reply_message_id: str
+    delta: str
+
+
+class ReplyCompletedEvent(BaseModel):
+    """SSE ``reply_completed`` payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message_id: str
+    reply_message_id: str
+    content: str
+
+
+class ReplyFailedEvent(BaseModel):
+    """SSE ``reply_failed`` payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message_id: str
+    reply_message_id: str
+    error: ErrorObject

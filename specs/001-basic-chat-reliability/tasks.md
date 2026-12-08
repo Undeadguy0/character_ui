@@ -40,20 +40,20 @@
 
 **⚠️ CRITICAL**: No user story work starts until this phase is complete.
 
-- [ ] T010 [P] Create Python package markers in backend/app/__init__.py, backend/app/models/__init__.py, backend/app/schemas/__init__.py, backend/app/api/__init__.py, backend/app/services/__init__.py, backend/app/llm/__init__.py, backend/app/utils/__init__.py, backend/tests/__init__.py, backend/tests/unit/__init__.py, backend/tests/integration/__init__.py
-- [ ] T011 [P] Implement app settings in backend/app/config.py (Pydantic Settings: LLM base_url/model/api_key, DB path, CORS; read .env; never log secrets)
-- [ ] T012 [P] Implement async DB engine/session in backend/app/db.py (SQLAlchemy 2 async + aiosqlite, session factory, Base metadata, init function)
-- [ ] T013 [P] Implement SSE event formatter in backend/app/utils/sse.py (format named SSE events with JSON data for reply_started/reply_chunk/reply_completed/reply_failed)
-- [ ] T014 [P] Implement OpenAI-compatible streaming client in backend/app/llm/client.py (configurable base_url/model/api_key; async stream text chunks; no secret leakage)
-- [ ] T015 [P] Create fixed stub persona prompt in backend/app/prompts/character_system.txt (Russian-speaking character, consistent tone; no emotions/memory/stories/news claims)
-- [ ] T016 [P] Implement chat Pydantic schemas in backend/app/schemas/chat.py (CreateMessageRequest with content stripped and non-empty validation; Message/Error/MessageList/RetryAccepted DTOs; SSE payload schemas matching contracts/chat-api.yaml)
-- [ ] T017 [P] Create frontend base API client in frontend/src/api/client.ts (base fetch wrapper, JSON parsing, user-safe error mapping, no secret handling)
-- [ ] T018 [P] Create frontend chat types in frontend/src/types/chat.ts (Message role/status unions, message/error/stream event types matching contracts/chat-api.yaml)
-- [ ] T019 [P] Create design tokens stylesheet in frontend/src/styles/tokens.css (CSS variables for light/dark themes aligned with design/tokens.css)
-- [ ] T020 [P] Create base stylesheet in frontend/src/styles/base.css (reset/layout defaults using token variables)
-- [ ] T021 Create prompt assembly helper in backend/app/llm/prompts.py (load character_system.txt, build message list for stub reply generation; depends on prompt file path from T015)
-- [ ] T022 [P] Create FastAPI app shell in backend/app/main.py (app object, CORS, lifespan that initializes DB tables; no feature routers yet)
-- [ ] T023 [P] Create DI base module in backend/app/dependencies.py (get_db session dependency, settings/provider wiring hooks)
+- [X] T010 [P] Create Python package markers in backend/app/__init__.py, backend/app/models/__init__.py, backend/app/schemas/__init__.py, backend/app/api/__init__.py, backend/app/services/__init__.py, backend/app/llm/__init__.py, backend/app/utils/__init__.py, backend/tests/__init__.py, backend/tests/unit/__init__.py, backend/tests/integration/__init__.py
+- [X] T011 [P] Implement app settings in backend/app/config.py (Pydantic Settings: LLM base_url/model/api_key, DB path, CORS; read .env; never log secrets)
+- [X] T012 [P] Implement async DB engine/session in backend/app/db.py (SQLAlchemy 2 async + aiosqlite, session factory, Base metadata, init function)
+- [X] T013 [P] Implement SSE event formatter in backend/app/utils/sse.py (format named SSE events with JSON data for reply_started/reply_chunk/reply_completed/reply_failed)
+- [X] T014 [P] Implement OpenAI-compatible streaming client in backend/app/llm/client.py (configurable base_url/model/api_key; async stream text chunks; no secret leakage)
+- [X] T015 [P] Create fixed stub persona prompt in backend/app/prompts/character_system.txt (Russian-speaking character, consistent tone; no emotions/memory/stories/news claims)
+- [X] T016 [P] Implement chat Pydantic schemas in backend/app/schemas/chat.py (CreateMessageRequest with content stripped and non-empty validation; Message/Error/MessageList/RetryAccepted DTOs; SSE payload schemas matching contracts/chat-api.yaml)
+- [X] T017 [P] Create frontend base API client in frontend/src/api/client.ts (base fetch wrapper, JSON parsing, user-safe error mapping, no secret handling)
+- [X] T018 [P] Create frontend chat types in frontend/src/types/chat.ts (Message role/status unions, message/error/stream event types matching contracts/chat-api.yaml)
+- [X] T019 [P] Create design tokens stylesheet in frontend/src/styles/tokens.css (CSS variables for light/dark themes aligned with design/tokens.css)
+- [X] T020 [P] Create base stylesheet in frontend/src/styles/base.css (reset/layout defaults using token variables)
+- [X] T021 Create prompt assembly helper in backend/app/llm/prompts.py (load character_system.txt, build message list for stub reply generation; depends on prompt file path from T015)
+- [X] T022 [P] Create FastAPI app shell in backend/app/main.py (app object, CORS, lifespan that initializes DB tables; no feature routers yet)
+- [X] T023 [P] Create DI base module in backend/app/dependencies.py (get_db session dependency, settings/provider wiring hooks)
 
 **Parallel in this phase (can run simultaneously):**
 - Wave A (all different files, no dependencies): T010, T011, T012, T013, T014, T015, T016, T017, T018, T019, T020
