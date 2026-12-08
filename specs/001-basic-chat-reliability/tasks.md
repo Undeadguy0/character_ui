@@ -152,15 +152,15 @@
 
 ### Tests for User Story 3
 
-- [ ] T051 [P] [US3] Add integration test for history persistence/order in backend/tests/integration/test_chat_history.py (messages saved across app/session restart using persisted test DB; GET /api/chat/messages returns chronological order; empty history returns empty list)
-- [ ] T052 [P] [US3] Add frontend state test for history load/empty state in frontend/src/composables/useChatStream.test.ts (loads existing history in order; empty state has no error; appends new message after load)
+- [X] T051 [P] [US3] Add integration test for history persistence/order in backend/tests/integration/test_chat_history.py (messages saved across app/session restart using persisted test DB; GET /api/chat/messages returns chronological order; empty history returns empty list)
+- [X] T052 [P] [US3] Add frontend state test for history load/empty state in frontend/src/composables/useChatStream.test.ts (loads existing history in order; empty state has no error; appends new message after load)
 
 ### Implementation for User Story 3
 
-- [ ] T053 [US3] Extend history loading in backend/app/services/chat_service.py (list conversation messages in chronological order by created_at,id; include failed/pending states needed for reopen recovery)
-- [ ] T054 [US3] Extend history endpoint behavior in backend/app/api/chat.py (GET /api/chat/messages returns full ordered history for default conversation; empty conversation returns empty messages array)
-- [ ] T055 [US3] Extend useChatStream history bootstrap in frontend/src/composables/useChatStream.ts (load history on mount/reopen; preserve order; if latest reply is pending/interrupted trigger auto-restart flow without manual Retry)
-- [ ] T056 [US3] Extend MessageList/ChatView empty-history state in frontend/src/components/chat/MessageList.vue (render clean empty conversation state with no error when history is empty)
+- [X] T053 [US3] Extend history loading in backend/app/services/chat_service.py (list conversation messages in chronological order by created_at,id; include failed/pending states needed for reopen recovery)
+- [X] T054 [US3] Extend history endpoint behavior in backend/app/api/chat.py (GET /api/chat/messages returns full ordered history for default conversation; empty conversation returns empty messages array)
+- [X] T055 [US3] Extend useChatStream history bootstrap in frontend/src/composables/useChatStream.ts (load history on mount/reopen; preserve order; if latest reply is pending/interrupted trigger auto-restart flow without manual Retry)
+- [X] T056 [US3] Extend MessageList/ChatView empty-history state in frontend/src/components/chat/MessageList.vue (render clean empty conversation state with no error when history is empty)
 
 **Parallel in this phase (can run simultaneously):**
 - Wave A (tests, different files): T051, T052
