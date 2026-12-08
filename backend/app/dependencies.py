@@ -11,11 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings, get_settings
 from app.db import async_session_factory
 from app.llm.client import LLMClient
+from app.services.chat_service import ChatService
 
 __all__ = [
+    "ChatServiceDep",
     "DbSession",
     "LLMClientDep",
     "SettingsDep",
+    "get_chat_service",
     "get_db",
     "get_llm_client",
     "get_settings",
@@ -35,6 +38,15 @@ def get_llm_client(
     return LLMClient.from_settings(settings)
 
 
+def get_chat_service(
+    session: Annotated[AsyncSession, Depends(get_db)],
+    llm_client: Annotated[LLMClient, Depends(get_llm_client)],
+) -> ChatService:
+    """Build a chat service with the request DB session and LLM client."""
+    return ChatService(session=session, llm_client=llm_client)
+
+
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 LLMClientDep = Annotated[LLMClient, Depends(get_llm_client)]
+ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]

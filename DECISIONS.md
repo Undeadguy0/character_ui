@@ -12,6 +12,12 @@
 - **Затрагивает**: `AGENTS.md`, `plan.md`, `backend/pyproject.toml`, `backend/Dockerfile`.
 - **Если зависимости не соберутся под 3.14** — остановиться и пересмотреть решение, не понижать версию молча.
 
+### 2026-12-08 — Conversation table в Feature 001
+
+- **Решено**: отдельную ORM-таблицу `Conversation` **не** создаём в MVP; у `Message` поле `conversation_id` — строка с дефолтом `"default"` (без FK).
+- **Почему**: `plan.md` / дерево Feature 001 предусматривают только `models/message.py`; один активный тред достаточны по data-model («Exactly one active default conversation»). Полная сущность Conversation — в более поздней фиче при необходимости.
+- **Затрагивает**: `data-model.md` (логически), `backend/app/models/message.py`.
+
 ## Открытые вопросы
 
 1. ~~**Версия Python.**~~ Закрыто — см. решение выше (3.14).

@@ -72,25 +72,25 @@
 
 ### Tests for User Story 1
 
-- [ ] T024 [P] [US1] Add integration test for send + SSE happy path in backend/tests/integration/test_chat_sse.py (POST creates user message; stream emits reply_started/reply_chunk/reply_completed; final reply content stored; mock LLM with respx/fake client)
-- [ ] T025 [P] [US1] Add unit test for chat service happy path in backend/tests/unit/test_chat_service.py (user message persisted, reply generation returns completed character message; stub LLM client)
+- [X] T024 [P] [US1] Add integration test for send + SSE happy path in backend/tests/integration/test_chat_sse.py (POST creates user message; stream emits reply_started/reply_chunk/reply_completed; final reply content stored; mock LLM with respx/fake client)
+- [X] T025 [P] [US1] Add unit test for chat service happy path in backend/tests/unit/test_chat_service.py (user message persisted, reply generation returns completed character message; stub LLM client)
 
 ### Implementation for User Story 1
 
-- [ ] T026 [P] [US1] Create Message ORM model in backend/app/models/message.py (fields: id, conversation_id, role enum user|character, content text, status enum completed|pending|failed, reply_to_message_id nullable FK, error_code nullable, error_message nullable, created_at, updated_at; constraints per data-model.md)
-- [ ] T027 [P] [US1] Create chat API client module in frontend/src/api/chat.ts (list messages, send message, open reply stream/EventSource URL; uses frontend/src/api/client.ts)
-- [ ] T028 [P] [US1] Create TypingIndicator component in frontend/src/components/chat/TypingIndicator.vue (visible "печатает…" state)
-- [ ] T029 [P] [US1] Create MessageBubble component in frontend/src/components/chat/MessageBubble.vue (distinct user vs character styling; renders message content/status)
-- [ ] T030 [P] [US1] Create ChatInput component in frontend/src/components/chat/ChatInput.vue (text input + send action; emits submit for non-empty trimmed text; disables send when disabled prop is true)
-- [ ] T031 [US1] Implement chat service happy path in backend/app/services/chat_service.py (create user message as completed before generation; create pending character reply; stream chunks from LLM client; persist completed reply; depends on T026, T021, T014)
-- [ ] T032 [US1] Implement chat API routes in backend/app/api/chat.py (POST /api/chat/messages persists message and returns 201; GET /api/chat/messages returns history in chronological order; GET /api/chat/messages/{messageId}/reply/stream streams SSE events; depends on T031, T016, T013)
-- [ ] T033 [US1] Wire chat dependencies in backend/app/dependencies.py (provide chat service with DB session and LLM client; depends on T031)
-- [ ] T034 [US1] Register chat router in backend/app/main.py (include app.api.chat router; depends on T032)
-- [ ] T035 [US1] Create useChatStream composable in frontend/src/composables/useChatStream.ts (load history, send message, open SSE stream, append chunks progressively, set typing/streaming/completed states; depends on T027, T018, T019)
-- [ ] T036 [US1] Create MessageList component in frontend/src/components/chat/MessageList.vue (renders ordered messages; shows typing indicator while reply pending/streaming; depends on T029, T028)
-- [ ] T037 [US1] Create ChatView component in frontend/src/components/chat/ChatView.vue (composes MessageList + ChatInput; wires useChatStream; disables input while reply in flight; depends on T035, T036, T030)
-- [ ] T038 [US1] Create App shell in frontend/src/App.vue (renders ChatView and base layout for feature 001; depends on T037, T020)
-- [ ] T039 [US1] Create frontend entrypoint in frontend/src/main.ts (mount Vue app, import base styles/tokens; depends on T038)
+- [X] T026 [P] [US1] Create Message ORM model in backend/app/models/message.py (fields: id, conversation_id, role enum user|character, content text, status enum completed|pending|failed, reply_to_message_id nullable FK, error_code nullable, error_message nullable, created_at, updated_at; constraints per data-model.md)
+- [X] T027 [P] [US1] Create chat API client module in frontend/src/api/chat.ts (list messages, send message, open reply stream/EventSource URL; uses frontend/src/api/client.ts)
+- [X] T028 [P] [US1] Create TypingIndicator component in frontend/src/components/chat/TypingIndicator.vue (visible "печатает…" state)
+- [X] T029 [P] [US1] Create MessageBubble component in frontend/src/components/chat/MessageBubble.vue (distinct user vs character styling; renders message content/status)
+- [X] T030 [P] [US1] Create ChatInput component in frontend/src/components/chat/ChatInput.vue (text input + send action; emits submit for non-empty trimmed text; disables send when disabled prop is true)
+- [X] T031 [US1] Implement chat service happy path in backend/app/services/chat_service.py (create user message as completed before generation; create pending character reply; stream chunks from LLM client; persist completed reply; depends on T026, T021, T014)
+- [X] T032 [US1] Implement chat API routes in backend/app/api/chat.py (POST /api/chat/messages persists message and returns 201; GET /api/chat/messages returns history in chronological order; GET /api/chat/messages/{messageId}/reply/stream streams SSE events; depends on T031, T016, T013)
+- [X] T033 [US1] Wire chat dependencies in backend/app/dependencies.py (provide chat service with DB session and LLM client; depends on T031)
+- [X] T034 [US1] Register chat router in backend/app/main.py (include app.api.chat router; depends on T032)
+- [X] T035 [US1] Create useChatStream composable in frontend/src/composables/useChatStream.ts (load history, send message, open SSE stream, append chunks progressively, set typing/streaming/completed states; depends on T027, T018, T019)
+- [X] T036 [US1] Create MessageList component in frontend/src/components/chat/MessageList.vue (renders ordered messages; shows typing indicator while reply pending/streaming; depends on T029, T028)
+- [X] T037 [US1] Create ChatView component in frontend/src/components/chat/ChatView.vue (composes MessageList + ChatInput; wires useChatStream; disables input while reply in flight; depends on T035, T036, T030)
+- [X] T038 [US1] Create App shell in frontend/src/App.vue (renders ChatView and base layout for feature 001; depends on T037, T020)
+- [X] T039 [US1] Create frontend entrypoint in frontend/src/main.ts (mount Vue app, import base styles/tokens; depends on T038)
 
 **Parallel in this phase (can run simultaneously):**
 - Wave A (tests, different files): T024, T025
