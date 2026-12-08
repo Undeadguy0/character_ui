@@ -17,15 +17,15 @@
 
 **Purpose**: Create project skeleton and tooling config. All files are independent.
 
-- [ ] T001 [P] Create backend project config in backend/pyproject.toml (uv/PEP 621 deps: fastapi, uvicorn, pydantic, pydantic-settings, sqlalchemy[asyncio], aiosqlite, openai, httpx; dev: pytest, pytest-asyncio, respx, ruff, mypy; tool config for ruff/pytest/mypy)
-- [ ] T002 [P] Create backend container image in backend/Dockerfile
-- [ ] T003 [P] Create frontend project config in frontend/package.json (Vue 3, TypeScript, Vite scripts/deps)
-- [ ] T004 [P] Create frontend Vite config in frontend/vite.config.ts
-- [ ] T005 [P] Create frontend TypeScript config in frontend/tsconfig.json
-- [ ] T006 [P] Create frontend HTML entry in frontend/index.html
-- [ ] T007 [P] Create frontend container image in frontend/Dockerfile
-- [ ] T008 [P] Create environment template in .env.example (LLM base_url/model/api_key, DB path, CORS; no secrets)
-- [ ] T009 [P] Create compose stack in docker-compose.yml (backend + frontend services)
+- [X] T001 [P] Create backend project config in backend/pyproject.toml (uv/PEP 621 deps: fastapi, uvicorn, pydantic, pydantic-settings, sqlalchemy[asyncio], aiosqlite, openai, httpx; dev: pytest, pytest-asyncio, respx, ruff, mypy; tool config for ruff/pytest/mypy)
+- [X] T002 [P] Create backend container image in backend/Dockerfile
+- [X] T003 [P] Create frontend project config in frontend/package.json (Vue 3, TypeScript, Vite scripts/deps)
+- [X] T004 [P] Create frontend Vite config in frontend/vite.config.ts
+- [X] T005 [P] Create frontend TypeScript config in frontend/tsconfig.json
+- [X] T006 [P] Create frontend HTML entry in frontend/index.html
+- [X] T007 [P] Create frontend container image in frontend/Dockerfile
+- [X] T008 [P] Create environment template in .env.example (LLM base_url/model/api_key, DB path, CORS; no secrets)
+- [X] T009 [P] Create compose stack in docker-compose.yml (backend + frontend services)
 
 **Parallel in this phase (can run simultaneously):**
 - T001, T002, T003, T004, T005, T006, T007, T008, T009 — all touch different files, no dependencies.
@@ -40,20 +40,20 @@
 
 **⚠️ CRITICAL**: No user story work starts until this phase is complete.
 
-- [ ] T010 [P] Create Python package markers in backend/app/__init__.py, backend/app/models/__init__.py, backend/app/schemas/__init__.py, backend/app/api/__init__.py, backend/app/services/__init__.py, backend/app/llm/__init__.py, backend/app/utils/__init__.py, backend/tests/__init__.py, backend/tests/unit/__init__.py, backend/tests/integration/__init__.py
-- [ ] T011 [P] Implement app settings in backend/app/config.py (Pydantic Settings: LLM base_url/model/api_key, DB path, CORS; read .env; never log secrets)
-- [ ] T012 [P] Implement async DB engine/session in backend/app/db.py (SQLAlchemy 2 async + aiosqlite, session factory, Base metadata, init function)
-- [ ] T013 [P] Implement SSE event formatter in backend/app/utils/sse.py (format named SSE events with JSON data for reply_started/reply_chunk/reply_completed/reply_failed)
-- [ ] T014 [P] Implement OpenAI-compatible streaming client in backend/app/llm/client.py (configurable base_url/model/api_key; async stream text chunks; no secret leakage)
-- [ ] T015 [P] Create fixed stub persona prompt in backend/app/prompts/character_system.txt (Russian-speaking character, consistent tone; no emotions/memory/stories/news claims)
-- [ ] T016 [P] Implement chat Pydantic schemas in backend/app/schemas/chat.py (CreateMessageRequest with content stripped and non-empty validation; Message/Error/MessageList/RetryAccepted DTOs; SSE payload schemas matching contracts/chat-api.yaml)
-- [ ] T017 [P] Create frontend base API client in frontend/src/api/client.ts (base fetch wrapper, JSON parsing, user-safe error mapping, no secret handling)
-- [ ] T018 [P] Create frontend chat types in frontend/src/types/chat.ts (Message role/status unions, message/error/stream event types matching contracts/chat-api.yaml)
-- [ ] T019 [P] Create design tokens stylesheet in frontend/src/styles/tokens.css (CSS variables for light/dark themes aligned with design/tokens.css)
-- [ ] T020 [P] Create base stylesheet in frontend/src/styles/base.css (reset/layout defaults using token variables)
-- [ ] T021 Create prompt assembly helper in backend/app/llm/prompts.py (load character_system.txt, build message list for stub reply generation; depends on prompt file path from T015)
-- [ ] T022 [P] Create FastAPI app shell in backend/app/main.py (app object, CORS, lifespan that initializes DB tables; no feature routers yet)
-- [ ] T023 [P] Create DI base module in backend/app/dependencies.py (get_db session dependency, settings/provider wiring hooks)
+- [X] T010 [P] Create Python package markers in backend/app/__init__.py, backend/app/models/__init__.py, backend/app/schemas/__init__.py, backend/app/api/__init__.py, backend/app/services/__init__.py, backend/app/llm/__init__.py, backend/app/utils/__init__.py, backend/tests/__init__.py, backend/tests/unit/__init__.py, backend/tests/integration/__init__.py
+- [X] T011 [P] Implement app settings in backend/app/config.py (Pydantic Settings: LLM base_url/model/api_key, DB path, CORS; read .env; never log secrets)
+- [X] T012 [P] Implement async DB engine/session in backend/app/db.py (SQLAlchemy 2 async + aiosqlite, session factory, Base metadata, init function)
+- [X] T013 [P] Implement SSE event formatter in backend/app/utils/sse.py (format named SSE events with JSON data for reply_started/reply_chunk/reply_completed/reply_failed)
+- [X] T014 [P] Implement OpenAI-compatible streaming client in backend/app/llm/client.py (configurable base_url/model/api_key; async stream text chunks; no secret leakage)
+- [X] T015 [P] Create fixed stub persona prompt in backend/app/prompts/character_system.txt (Russian-speaking character, consistent tone; no emotions/memory/stories/news claims)
+- [X] T016 [P] Implement chat Pydantic schemas in backend/app/schemas/chat.py (CreateMessageRequest with content stripped and non-empty validation; Message/Error/MessageList/RetryAccepted DTOs; SSE payload schemas matching contracts/chat-api.yaml)
+- [X] T017 [P] Create frontend base API client in frontend/src/api/client.ts (base fetch wrapper, JSON parsing, user-safe error mapping, no secret handling)
+- [X] T018 [P] Create frontend chat types in frontend/src/types/chat.ts (Message role/status unions, message/error/stream event types matching contracts/chat-api.yaml)
+- [X] T019 [P] Create design tokens stylesheet in frontend/src/styles/tokens.css (CSS variables for light/dark themes aligned with design/tokens.css)
+- [X] T020 [P] Create base stylesheet in frontend/src/styles/base.css (reset/layout defaults using token variables)
+- [X] T021 Create prompt assembly helper in backend/app/llm/prompts.py (load character_system.txt, build message list for stub reply generation; depends on prompt file path from T015)
+- [X] T022 [P] Create FastAPI app shell in backend/app/main.py (app object, CORS, lifespan that initializes DB tables; no feature routers yet)
+- [X] T023 [P] Create DI base module in backend/app/dependencies.py (get_db session dependency, settings/provider wiring hooks)
 
 **Parallel in this phase (can run simultaneously):**
 - Wave A (all different files, no dependencies): T010, T011, T012, T013, T014, T015, T016, T017, T018, T019, T020
@@ -72,25 +72,25 @@
 
 ### Tests for User Story 1
 
-- [ ] T024 [P] [US1] Add integration test for send + SSE happy path in backend/tests/integration/test_chat_sse.py (POST creates user message; stream emits reply_started/reply_chunk/reply_completed; final reply content stored; mock LLM with respx/fake client)
-- [ ] T025 [P] [US1] Add unit test for chat service happy path in backend/tests/unit/test_chat_service.py (user message persisted, reply generation returns completed character message; stub LLM client)
+- [X] T024 [P] [US1] Add integration test for send + SSE happy path in backend/tests/integration/test_chat_sse.py (POST creates user message; stream emits reply_started/reply_chunk/reply_completed; final reply content stored; mock LLM with respx/fake client)
+- [X] T025 [P] [US1] Add unit test for chat service happy path in backend/tests/unit/test_chat_service.py (user message persisted, reply generation returns completed character message; stub LLM client)
 
 ### Implementation for User Story 1
 
-- [ ] T026 [P] [US1] Create Message ORM model in backend/app/models/message.py (fields: id, conversation_id, role enum user|character, content text, status enum completed|pending|failed, reply_to_message_id nullable FK, error_code nullable, error_message nullable, created_at, updated_at; constraints per data-model.md)
-- [ ] T027 [P] [US1] Create chat API client module in frontend/src/api/chat.ts (list messages, send message, open reply stream/EventSource URL; uses frontend/src/api/client.ts)
-- [ ] T028 [P] [US1] Create TypingIndicator component in frontend/src/components/chat/TypingIndicator.vue (visible "печатает…" state)
-- [ ] T029 [P] [US1] Create MessageBubble component in frontend/src/components/chat/MessageBubble.vue (distinct user vs character styling; renders message content/status)
-- [ ] T030 [P] [US1] Create ChatInput component in frontend/src/components/chat/ChatInput.vue (text input + send action; emits submit for non-empty trimmed text; disables send when disabled prop is true)
-- [ ] T031 [US1] Implement chat service happy path in backend/app/services/chat_service.py (create user message as completed before generation; create pending character reply; stream chunks from LLM client; persist completed reply; depends on T026, T021, T014)
-- [ ] T032 [US1] Implement chat API routes in backend/app/api/chat.py (POST /api/chat/messages persists message and returns 201; GET /api/chat/messages returns history in chronological order; GET /api/chat/messages/{messageId}/reply/stream streams SSE events; depends on T031, T016, T013)
-- [ ] T033 [US1] Wire chat dependencies in backend/app/dependencies.py (provide chat service with DB session and LLM client; depends on T031)
-- [ ] T034 [US1] Register chat router in backend/app/main.py (include app.api.chat router; depends on T032)
-- [ ] T035 [US1] Create useChatStream composable in frontend/src/composables/useChatStream.ts (load history, send message, open SSE stream, append chunks progressively, set typing/streaming/completed states; depends on T027, T018, T019)
-- [ ] T036 [US1] Create MessageList component in frontend/src/components/chat/MessageList.vue (renders ordered messages; shows typing indicator while reply pending/streaming; depends on T029, T028)
-- [ ] T037 [US1] Create ChatView component in frontend/src/components/chat/ChatView.vue (composes MessageList + ChatInput; wires useChatStream; disables input while reply in flight; depends on T035, T036, T030)
-- [ ] T038 [US1] Create App shell in frontend/src/App.vue (renders ChatView and base layout for feature 001; depends on T037, T020)
-- [ ] T039 [US1] Create frontend entrypoint in frontend/src/main.ts (mount Vue app, import base styles/tokens; depends on T038)
+- [X] T026 [P] [US1] Create Message ORM model in backend/app/models/message.py (fields: id, conversation_id, role enum user|character, content text, status enum completed|pending|failed, reply_to_message_id nullable FK, error_code nullable, error_message nullable, created_at, updated_at; constraints per data-model.md)
+- [X] T027 [P] [US1] Create chat API client module in frontend/src/api/chat.ts (list messages, send message, open reply stream/EventSource URL; uses frontend/src/api/client.ts)
+- [X] T028 [P] [US1] Create TypingIndicator component in frontend/src/components/chat/TypingIndicator.vue (visible "печатает…" state)
+- [X] T029 [P] [US1] Create MessageBubble component in frontend/src/components/chat/MessageBubble.vue (distinct user vs character styling; renders message content/status)
+- [X] T030 [P] [US1] Create ChatInput component in frontend/src/components/chat/ChatInput.vue (text input + send action; emits submit for non-empty trimmed text; disables send when disabled prop is true)
+- [X] T031 [US1] Implement chat service happy path in backend/app/services/chat_service.py (create user message as completed before generation; create pending character reply; stream chunks from LLM client; persist completed reply; depends on T026, T021, T014)
+- [X] T032 [US1] Implement chat API routes in backend/app/api/chat.py (POST /api/chat/messages persists message and returns 201; GET /api/chat/messages returns history in chronological order; GET /api/chat/messages/{messageId}/reply/stream streams SSE events; depends on T031, T016, T013)
+- [X] T033 [US1] Wire chat dependencies in backend/app/dependencies.py (provide chat service with DB session and LLM client; depends on T031)
+- [X] T034 [US1] Register chat router in backend/app/main.py (include app.api.chat router; depends on T032)
+- [X] T035 [US1] Create useChatStream composable in frontend/src/composables/useChatStream.ts (load history, send message, open SSE stream, append chunks progressively, set typing/streaming/completed states; depends on T027, T018, T019)
+- [X] T036 [US1] Create MessageList component in frontend/src/components/chat/MessageList.vue (renders ordered messages; shows typing indicator while reply pending/streaming; depends on T029, T028)
+- [X] T037 [US1] Create ChatView component in frontend/src/components/chat/ChatView.vue (composes MessageList + ChatInput; wires useChatStream; disables input while reply in flight; depends on T035, T036, T030)
+- [X] T038 [US1] Create App shell in frontend/src/App.vue (renders ChatView and base layout for feature 001; depends on T037, T020)
+- [X] T039 [US1] Create frontend entrypoint in frontend/src/main.ts (mount Vue app, import base styles/tokens; depends on T038)
 
 **Parallel in this phase (can run simultaneously):**
 - Wave A (tests, different files): T024, T025
@@ -116,20 +116,20 @@
 
 ### Tests for User Story 2
 
-- [ ] T040 [P] [US2] Add integration test for persist-before-LLM in backend/tests/integration/test_chat_persist_before_llm.py (user message committed before LLM call; simulated LLM failure still leaves user message in DB/history)
-- [ ] T041 [P] [US2] Add integration test for failure/retry/no-duplicate in backend/tests/integration/test_chat_sse.py (failed stream emits reply_failed; retry endpoint/stream uses same user message id; no duplicate user message; partial output not stored as completed content)
-- [ ] T042 [P] [US2] Add integration test for interrupted reply auto-restart in backend/tests/integration/test_chat_restart_recovery.py (pending orphaned reply is auto-restarted on history/load+stream flow; no manual Retry required; if restart fails show failed state)
-- [ ] T043 [P] [US2] Add unit tests for retry/state transitions in backend/tests/unit/test_chat_service.py (pending->failed hides partial; failed->pending retry same message; pending interrupted -> restart; empty/whitespace rejected)
+- [X] T040 [P] [US2] Add integration test for persist-before-LLM in backend/tests/integration/test_chat_persist_before_llm.py (user message committed before LLM call; simulated LLM failure still leaves user message in DB/history)
+- [X] T041 [P] [US2] Add integration test for failure/retry/no-duplicate in backend/tests/integration/test_chat_sse.py (failed stream emits reply_failed; retry endpoint/stream uses same user message id; no duplicate user message; partial output not stored as completed content)
+- [X] T042 [P] [US2] Add integration test for interrupted reply auto-restart in backend/tests/integration/test_chat_restart_recovery.py (pending orphaned reply is auto-restarted on history/load+stream flow; no manual Retry required; if restart fails show failed state)
+- [X] T043 [P] [US2] Add unit tests for retry/state transitions in backend/tests/unit/test_chat_service.py (pending->failed hides partial; failed->pending retry same message; pending interrupted -> restart; empty/whitespace rejected)
 
 ### Implementation for User Story 2
 
-- [ ] T044 [US2] Extend chat service failure handling in backend/app/services/chat_service.py (mark pending reply failed with user-safe error_code/message; discard partial buffered content on failure; reject empty/whitespace user content; prevent duplicate in-flight generation for same message)
-- [ ] T045 [US2] Add retry and interrupted-reply recovery in backend/app/services/chat_service.py (retry creates/resets attempt for same original user message only; detect latest orphaned pending reply and auto-restart generation on reopen/load flow; auto-restart failure becomes failed+retryable)
-- [ ] T046 [US2] Extend chat API routes in backend/app/api/chat.py (POST /api/chat/messages/{messageId}/retry returns 202 RetryAcceptedResponse; stream endpoint restarts same-message attempt; map errors to user-safe ErrorResponse; 409 for in-flight/not-retryable cases per contract)
-- [ ] T047 [P] [US2] Create ErrorBanner component in frontend/src/components/common/ErrorBanner.vue (shows user-safe error message and "Повторить" action)
-- [ ] T048 [US2] Extend useChatStream for failure/retry/restart in frontend/src/composables/useChatStream.ts (on reply_failed/disconnect hide partial text and show error state; retry calls retry endpoint and reopens stream for same message; on load detect interrupted pending reply and auto-start stream without user action)
-- [ ] T049 [US2] Extend ChatView for error/retry UX in frontend/src/components/chat/ChatView.vue (render ErrorBanner on failed reply; wire Retry to same message; keep send disabled during in-flight attempt; no duplicate user message on retry)
-- [ ] T050 [US2] Extend MessageBubble failed-state rendering in frontend/src/components/chat/MessageBubble.vue (failed reply is not shown as successful content; supports hidden-partial/error presentation state)
+- [X] T044 [US2] Extend chat service failure handling in backend/app/services/chat_service.py (mark pending reply failed with user-safe error_code/message; discard partial buffered content on failure; reject empty/whitespace user content; prevent duplicate in-flight generation for same message)
+- [X] T045 [US2] Add retry and interrupted-reply recovery in backend/app/services/chat_service.py (retry creates/resets attempt for same original user message only; detect latest orphaned pending reply and auto-restart generation on reopen/load flow; auto-restart failure becomes failed+retryable)
+- [X] T046 [US2] Extend chat API routes in backend/app/api/chat.py (POST /api/chat/messages/{messageId}/retry returns 202 RetryAcceptedResponse; stream endpoint restarts same-message attempt; map errors to user-safe ErrorResponse; 409 for in-flight/not-retryable cases per contract)
+- [X] T047 [P] [US2] Create ErrorBanner component in frontend/src/components/common/ErrorBanner.vue (shows user-safe error message and "Повторить" action)
+- [X] T048 [US2] Extend useChatStream for failure/retry/restart in frontend/src/composables/useChatStream.ts (on reply_failed/disconnect hide partial text and show error state; retry calls retry endpoint and reopens stream for same message; on load detect interrupted pending reply and auto-start stream without user action)
+- [X] T049 [US2] Extend ChatView for error/retry UX in frontend/src/components/chat/ChatView.vue (render ErrorBanner on failed reply; wire Retry to same message; keep send disabled during in-flight attempt; no duplicate user message on retry)
+- [X] T050 [US2] Extend MessageBubble failed-state rendering in frontend/src/components/chat/MessageBubble.vue (failed reply is not shown as successful content; supports hidden-partial/error presentation state)
 
 **Parallel in this phase (can run simultaneously):**
 - Wave A (tests, different files): T040, T041, T042, T043 — all parallel.
@@ -152,15 +152,15 @@
 
 ### Tests for User Story 3
 
-- [ ] T051 [P] [US3] Add integration test for history persistence/order in backend/tests/integration/test_chat_history.py (messages saved across app/session restart using persisted test DB; GET /api/chat/messages returns chronological order; empty history returns empty list)
-- [ ] T052 [P] [US3] Add frontend state test for history load/empty state in frontend/src/composables/useChatStream.test.ts (loads existing history in order; empty state has no error; appends new message after load)
+- [X] T051 [P] [US3] Add integration test for history persistence/order in backend/tests/integration/test_chat_history.py (messages saved across app/session restart using persisted test DB; GET /api/chat/messages returns chronological order; empty history returns empty list)
+- [X] T052 [P] [US3] Add frontend state test for history load/empty state in frontend/src/composables/useChatStream.test.ts (loads existing history in order; empty state has no error; appends new message after load)
 
 ### Implementation for User Story 3
 
-- [ ] T053 [US3] Extend history loading in backend/app/services/chat_service.py (list conversation messages in chronological order by created_at,id; include failed/pending states needed for reopen recovery)
-- [ ] T054 [US3] Extend history endpoint behavior in backend/app/api/chat.py (GET /api/chat/messages returns full ordered history for default conversation; empty conversation returns empty messages array)
-- [ ] T055 [US3] Extend useChatStream history bootstrap in frontend/src/composables/useChatStream.ts (load history on mount/reopen; preserve order; if latest reply is pending/interrupted trigger auto-restart flow without manual Retry)
-- [ ] T056 [US3] Extend MessageList/ChatView empty-history state in frontend/src/components/chat/MessageList.vue (render clean empty conversation state with no error when history is empty)
+- [X] T053 [US3] Extend history loading in backend/app/services/chat_service.py (list conversation messages in chronological order by created_at,id; include failed/pending states needed for reopen recovery)
+- [X] T054 [US3] Extend history endpoint behavior in backend/app/api/chat.py (GET /api/chat/messages returns full ordered history for default conversation; empty conversation returns empty messages array)
+- [X] T055 [US3] Extend useChatStream history bootstrap in frontend/src/composables/useChatStream.ts (load history on mount/reopen; preserve order; if latest reply is pending/interrupted trigger auto-restart flow without manual Retry)
+- [X] T056 [US3] Extend MessageList/ChatView empty-history state in frontend/src/components/chat/MessageList.vue (render clean empty conversation state with no error when history is empty)
 
 **Parallel in this phase (can run simultaneously):**
 - Wave A (tests, different files): T051, T052
@@ -177,10 +177,10 @@
 
 **Purpose**: Final validation and repo-level delivery artifacts.
 
-- [ ] T057 [P] Add backend test fixtures and secret-safe logging guard in backend/tests/conftest.py (async test DB/session fixture, test app/client fixture, fake LLM/respx helpers; ensure no secrets in test config)
-- [ ] T058 [P] Add frontend chat view smoke/manual-test note in specs/001-basic-chat-reliability/quickstart.md (only if implementation details require path/command updates; keep as validation guide)
-- [ ] T059 Run backend quality gates in backend/ (`uv run pytest`, `uv run ruff check .`, `uv run ruff format . --check`, `uv run mypy app`) and fix any issues in touched backend files under backend/app/ and backend/tests/
-- [ ] T060 Run quickstart.md end-to-end validation scenarios from specs/001-basic-chat-reliability/quickstart.md and record any follow-up in DECISIONS.md if an ambiguity required a decision
+- [X] T057 [P] Add backend test fixtures and secret-safe logging guard in backend/tests/conftest.py (async test DB/session fixture, test app/client fixture, fake LLM/respx helpers; ensure no secrets in test config)
+- [X] T058 [P] Add frontend chat view smoke/manual-test note in specs/001-basic-chat-reliability/quickstart.md (only if implementation details require path/command updates; keep as validation guide)
+- [X] T059 Run backend quality gates in backend/ (`uv run pytest`, `uv run ruff check .`, `uv run ruff format . --check`, `uv run mypy app`) and fix any issues in touched backend files under backend/app/ and backend/tests/
+- [X] T060 Run quickstart.md end-to-end validation scenarios from specs/001-basic-chat-reliability/quickstart.md and record any follow-up in DECISIONS.md if an ambiguity required a decision
 
 **Parallel in this phase (can run simultaneously):**
 - Wave A (different files): T057, T058

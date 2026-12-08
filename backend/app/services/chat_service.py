@@ -1,0 +1,304 @@
+"""Chat orchestration: persist user messages, stream LLM replies, list history."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Mapping, Sequence
+from typing import Any, Protocol
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.llm.prompts import build_stub_reply_messages
+from app.models.message import DEFAULT_CONVERSATION_ID, MessageRole, MessageStatus
+from app.models.message import Message as MessageModel
+from app.schemas.chat import ErrorObject
+from app.schemas.chat import Message as MessageDTO
+from app.utils import sse
+
+REPLY_GENERATION_FAILED_CODE = "reply_generation_failed"
+REPLY_GENERATION_FAILED_MESSAGE = "Не удалось получить ответ. Попробуйте ещё раз."
+
+
+class ChatServiceError(Exception):
+    """Base error with a stable code and user-safe message."""
+
+    def __init__(self, code: str, message: str) -> None:
+        self.code = code
+        self.message = message
+        super().__init__(message)
+
+
+class MessageNotFoundError(ChatServiceError):
+    """Raised when the target user message does not exist."""
+
+    def __init__(self, user_message_id: str) -> None:
+        super().__init__(
+            code="message_not_found",
+            message="Сообщение не найдено.",
+        )
+        self.user_message_id = user_message_id
+
+
+class ReplyConflictError(ChatServiceError):
+    """Raised when a reply is already in flight or not retryable."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(code=code, message=message)
+
+
+class SupportsStreamChat(Protocol):
+    """Minimal LLM client surface used by ChatService."""
+
+    def stream_chat(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        model: str | None = None,
+    ) -> AsyncIterator[str]: ...
+
+
+class ChatService:
+    """Persist-before-generate chat flow for the default conversation."""
+
+    # Process-wide set of user message ids with an active stream attempt.
+    _in_flight_message_ids: set[str] = set()
+
+    def __init__(
+        self,
+        *,
+        session: AsyncSession,
+        llm_client: SupportsStreamChat,
+    ) -> None:
+        self._session = session
+        self._llm_client = llm_client
+
+    async def create_user_message(self, content: str) -> MessageDTO:
+        """Store a completed user message before reply generation starts."""
+        normalized = content.strip()
+        if not normalized:
+            raise ValueError("Message content must not be empty or whitespace-only")
+
+        message = MessageModel(
+            role=MessageRole.USER,
+            content=normalized,
+            status=MessageStatus.COMPLETED,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+        )
+        self._session.add(message)
+        await self._session.commit()
+        await self._session.refresh(message)
+        return self._to_dto(message)
+
+    async def generate_reply(self, user_message_id: str) -> MessageDTO:
+        """Create a pending character reply, stream the LLM, persist completed."""
+        async for _event in self.stream_reply(user_message_id):
+            pass
+        reply = await self._latest_reply_for(user_message_id)
+        if reply is None:
+            msg = f"No character reply found for user message {user_message_id!r}"
+            raise RuntimeError(msg)
+        return self._to_dto(reply)
+
+    async def start_reply_stream(self, user_message_id: str) -> AsyncIterator[str]:
+        """Acquire a reply attempt and return the SSE event iterator.
+
+        Raises before any event is produced so HTTP handlers can map 404/409.
+        """
+        user_message, reply = await self._acquire_reply_attempt(user_message_id)
+        return self._stream_reply_events(user_message, reply)
+
+    async def stream_reply(self, user_message_id: str) -> AsyncIterator[str]:
+        """Yield SSE events while generating a character reply."""
+        events = await self.start_reply_stream(user_message_id)
+        async for event in events:
+            yield event
+
+    async def retry_reply(self, user_message_id: str) -> MessageDTO:
+        """Reset a failed reply attempt for the same user message (failed→pending)."""
+        await self._get_user_message(user_message_id)
+        if user_message_id in ChatService._in_flight_message_ids:
+            raise ReplyConflictError(
+                code="reply_in_progress",
+                message="Ответ уже генерируется. Дождитесь завершения.",
+            )
+
+        latest = await self._latest_reply_for(user_message_id)
+        if latest is None or latest.status != MessageStatus.FAILED:
+            raise ReplyConflictError(
+                code="reply_not_retryable",
+                message="Повтор доступен только для неудавшегося ответа.",
+            )
+
+        self._reset_reply_attempt(latest)
+        await self._session.commit()
+        await self._session.refresh(latest)
+        return self._to_dto(latest)
+
+    async def list_messages(self) -> list[MessageDTO]:
+        """Return default-conversation messages in chronological order."""
+        rows = await self._load_messages()
+        return [self._to_dto(row) for row in rows]
+
+    async def _acquire_reply_attempt(
+        self,
+        user_message_id: str,
+    ) -> tuple[MessageModel, MessageModel]:
+        """Mark generation in-flight and return (user_message, pending reply)."""
+        user_message = await self._get_user_message(user_message_id)
+        if user_message_id in ChatService._in_flight_message_ids:
+            raise ReplyConflictError(
+                code="reply_in_progress",
+                message="Ответ уже генерируется. Дождитесь завершения.",
+            )
+
+        ChatService._in_flight_message_ids.add(user_message_id)
+        try:
+            latest = await self._latest_reply_for(user_message_id)
+            if latest is not None and latest.status in (
+                MessageStatus.PENDING,
+                MessageStatus.FAILED,
+            ):
+                self._reset_reply_attempt(latest)
+                reply = latest
+            else:
+                reply = MessageModel(
+                    role=MessageRole.CHARACTER,
+                    content="",
+                    status=MessageStatus.PENDING,
+                    reply_to_message_id=user_message.id,
+                    conversation_id=user_message.conversation_id,
+                )
+                self._session.add(reply)
+
+            await self._session.commit()
+            await self._session.refresh(reply)
+            return user_message, reply
+        except Exception:
+            ChatService._in_flight_message_ids.discard(user_message_id)
+            raise
+
+    async def _stream_reply_events(
+        self,
+        user_message: MessageModel,
+        reply: MessageModel,
+    ) -> AsyncIterator[str]:
+        """Stream SSE events for an acquired pending reply attempt."""
+        try:
+            yield sse.reply_started(
+                message_id=user_message.id,
+                reply_message_id=reply.id,
+            )
+
+            history = await self._history_for_prompt(user_message_id=user_message.id)
+            prompt_messages = build_stub_reply_messages(history, user_message.content)
+
+            parts: list[str] = []
+            try:
+                async for delta in self._llm_client.stream_chat(prompt_messages):
+                    parts.append(delta)
+                    yield sse.reply_chunk(
+                        message_id=user_message.id,
+                        reply_message_id=reply.id,
+                        delta=delta,
+                    )
+            except Exception:
+                await self._mark_reply_failed(reply)
+                yield sse.reply_failed(
+                    message_id=user_message.id,
+                    reply_message_id=reply.id,
+                    error_code=REPLY_GENERATION_FAILED_CODE,
+                    error_message=REPLY_GENERATION_FAILED_MESSAGE,
+                )
+                return
+
+            content = "".join(parts)
+            reply.content = content
+            reply.status = MessageStatus.COMPLETED
+            reply.error_code = None
+            reply.error_message = None
+            await self._session.commit()
+            await self._session.refresh(reply)
+
+            yield sse.reply_completed(
+                message_id=user_message.id,
+                reply_message_id=reply.id,
+                content=content,
+            )
+        finally:
+            ChatService._in_flight_message_ids.discard(user_message.id)
+
+    async def _mark_reply_failed(self, reply: MessageModel) -> None:
+        """Persist failed status; discard any partial buffered content."""
+        reply.content = ""
+        reply.status = MessageStatus.FAILED
+        reply.error_code = REPLY_GENERATION_FAILED_CODE
+        reply.error_message = REPLY_GENERATION_FAILED_MESSAGE
+        await self._session.commit()
+        await self._session.refresh(reply)
+
+    @staticmethod
+    def _reset_reply_attempt(reply: MessageModel) -> None:
+        """Clear content/errors and mark the reply row as a fresh pending attempt."""
+        reply.content = ""
+        reply.status = MessageStatus.PENDING
+        reply.error_code = None
+        reply.error_message = None
+
+    async def _get_user_message(self, user_message_id: str) -> MessageModel:
+        message = await self._session.get(MessageModel, user_message_id)
+        if message is None or message.role != MessageRole.USER:
+            raise MessageNotFoundError(user_message_id)
+        return message
+
+    async def _latest_reply_for(self, user_message_id: str) -> MessageModel | None:
+        stmt = (
+            select(MessageModel)
+            .where(MessageModel.reply_to_message_id == user_message_id)
+            .order_by(MessageModel.created_at.desc(), MessageModel.id.desc())
+            .limit(1)
+        )
+        return await self._session.scalar(stmt)
+
+    async def _load_messages(self) -> list[MessageModel]:
+        stmt = (
+            select(MessageModel)
+            .where(MessageModel.conversation_id == DEFAULT_CONVERSATION_ID)
+            .order_by(MessageModel.created_at, MessageModel.id)
+        )
+        result = await self._session.scalars(stmt)
+        return list(result.all())
+
+    async def _history_for_prompt(
+        self,
+        *,
+        user_message_id: str,
+    ) -> list[dict[str, str]]:
+        """Prior completed turns, excluding the current user message and its replies."""
+        history: list[dict[str, str]] = []
+        for row in await self._load_messages():
+            if row.id == user_message_id:
+                continue
+            if row.reply_to_message_id == user_message_id:
+                continue
+            if row.status != MessageStatus.COMPLETED:
+                continue
+            history.append({"role": str(row.role), "content": row.content})
+        return history
+
+    @staticmethod
+    def _to_dto(row: MessageModel) -> MessageDTO:
+        error: ErrorObject | None = None
+        if row.error_code is not None:
+            error = ErrorObject(
+                code=row.error_code,
+                message=row.error_message or "",
+            )
+        return MessageDTO(
+            id=row.id,
+            role=row.role.value,  # type: ignore[arg-type]
+            content=row.content,
+            status=row.status.value,  # type: ignore[arg-type]
+            reply_to_message_id=row.reply_to_message_id,
+            error=error,
+            created_at=row.created_at,
+        )
