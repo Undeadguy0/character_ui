@@ -3,14 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
-
-NonEmptyStr = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1),
-]
+from pydantic import BaseModel, ConfigDict, Field
 
 MessageRole = Literal["user", "character"]
 MessageStatus = Literal["completed", "pending", "failed"]
@@ -22,7 +17,9 @@ class CreateMessageRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    content: NonEmptyStr = Field(
+    # Plain str so empty/whitespace reach the service and map to HTTP 400
+    # (Pydantic NonEmptyStr would yield 422 before our ErrorResponse mapping).
+    content: str = Field(
         description="User message text; whitespace-only values are rejected.",
     )
 

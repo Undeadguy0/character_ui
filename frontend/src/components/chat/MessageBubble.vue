@@ -3,6 +3,9 @@ import { computed } from 'vue'
 
 import type { Message } from '@/types/chat'
 
+/** UI presentation for a bubble; failed never surfaces partial text as content. */
+export type MessagePresentation = 'content' | 'pending' | 'error' | 'hidden-partial'
+
 const props = withDefaults(
   defineProps<{
     message: Message
@@ -16,10 +19,49 @@ const props = withDefaults(
 
 const isUser = computed(() => props.message.role === 'user')
 
+const isFailed = computed(() => props.message.status === 'failed')
+
+const hasPartialContent = computed(() => props.message.content.trim().length > 0)
+
+/**
+ * Presentation state:
+ * - content: show message text (completed / streaming pending)
+ * - pending: empty in-flight placeholder
+ * - error: failed with no leftover text
+ * - hidden-partial: failed with leftover partial text that must stay hidden
+ */
+const presentation = computed<MessagePresentation>(() => {
+  if (props.message.status === 'failed') {
+    return hasPartialContent.value ? 'hidden-partial' : 'error'
+  }
+  if (hasPartialContent.value) {
+    return 'content'
+  }
+  if (props.message.status === 'pending') {
+    return 'pending'
+  }
+  return 'content'
+})
+
+const showSuccessfulContent = computed(() => presentation.value === 'content')
+
+const showPendingPlaceholder = computed(() => presentation.value === 'pending')
+
+const showErrorPresentation = computed(
+  () => presentation.value === 'error' || presentation.value === 'hidden-partial',
+)
+
+const errorText = computed(
+  () => props.message.error?.message ?? 'Не удалось получить ответ',
+)
+
 const timeLabel = computed(() => formatMessageTime(props.message.created_at))
 
 const ariaLabel = computed(() => {
   const who = isUser.value ? 'Вы' : props.characterName
+  if (isFailed.value) {
+    return `Сообщение ${who}, ошибка: ${errorText.value}`
+  }
   return `Сообщение ${who}, ${timeLabel.value}`
 })
 
@@ -53,8 +95,11 @@ function formatMessageTime(iso: string): string {
     :class="[
       isUser ? 'message-bubble--user' : 'message-bubble--character',
       `message-bubble--${message.status}`,
+      showErrorPresentation ? 'message-bubble--error-presentation' : null,
     ]"
+    :data-presentation="presentation"
     :aria-label="ariaLabel"
+    :aria-invalid="isFailed ? true : undefined"
   >
     <div class="message-bubble__main">
       <div v-if="!isUser" class="message-bubble__meta">
@@ -65,18 +110,24 @@ function formatMessageTime(iso: string): string {
       </div>
 
       <div class="message-bubble__body type-message-body">
-        <p v-if="message.content" class="message-bubble__content">{{ message.content }}</p>
         <p
-          v-else-if="message.status === 'pending'"
+          v-if="showSuccessfulContent"
+          class="message-bubble__content"
+        >
+          {{ message.content }}
+        </p>
+        <p
+          v-else-if="showPendingPlaceholder"
           class="message-bubble__content message-bubble__content--empty"
         >
           …
         </p>
         <p
-          v-else-if="message.status === 'failed'"
+          v-else-if="showErrorPresentation"
           class="message-bubble__content message-bubble__content--failed"
+          role="alert"
         >
-          {{ message.error?.message ?? 'Не удалось получить ответ' }}
+          {{ errorText }}
         </p>
       </div>
 
@@ -197,7 +248,8 @@ function formatMessageTime(iso: string): string {
   color: var(--color-error);
 }
 
-.message-bubble--failed.message-bubble--character .message-bubble__main {
+.message-bubble--failed.message-bubble--character .message-bubble__main,
+.message-bubble--error-presentation.message-bubble--character .message-bubble__main {
   background: var(--color-error-container);
   border-color: var(--color-error);
 }

@@ -3,21 +3,36 @@ import { onMounted } from 'vue'
 
 import ChatInput from '@/components/chat/ChatInput.vue'
 import MessageList from '@/components/chat/MessageList.vue'
+import ErrorBanner from '@/components/common/ErrorBanner.vue'
 import { useChatStream } from '@/composables/useChatStream'
 
 const CHARACTER_NAME = 'Мира'
 
-const { messages, isTyping, isBusy, loadHistory, sendMessage } = useChatStream()
+const {
+  messages,
+  isTyping,
+  isBusy,
+  errorMessage,
+  loadHistory,
+  sendMessage,
+  retryLastFailed,
+} = useChatStream()
 
 onMounted(() => {
   void loadHistory().catch(() => {
-    // Error text is stored on the composable; US2 adds retry UX.
+    // Error text is stored on the composable for ErrorBanner.
   })
 })
 
 function onSubmit(content: string): void {
   void sendMessage(content).catch(() => {
-    // Error text is stored on the composable; US2 adds retry UX.
+    // Error text is stored on the composable for ErrorBanner.
+  })
+}
+
+function onRetry(): void {
+  void retryLastFailed().catch(() => {
+    // Error text is stored on the composable for ErrorBanner.
   })
 }
 </script>
@@ -40,6 +55,10 @@ function onSubmit(content: string): void {
       :is-typing="isTyping"
       :character-name="CHARACTER_NAME"
     />
+
+    <div v-if="errorMessage" class="chat-view__error">
+      <ErrorBanner :message="errorMessage" @retry="onRetry" />
+    </div>
 
     <ChatInput :disabled="isBusy" @submit="onSubmit" />
   </section>
@@ -96,5 +115,10 @@ function onSubmit(content: string): void {
   height: 7px;
   border-radius: var(--radius-full);
   background: var(--color-online);
+}
+
+.chat-view__error {
+  flex: none;
+  padding: 0 var(--space-chat-gutter) var(--space-sm);
 }
 </style>

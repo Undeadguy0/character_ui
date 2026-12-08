@@ -17,13 +17,32 @@ from sqlalchemy.ext.asyncio import (
 
 
 class FakeLLMClient:
-    """LLM test double that yields predetermined text chunks via ``stream_chat``."""
+    """LLM test double that yields predetermined text chunks via ``stream_chat``.
 
-    def __init__(self, chunks: Sequence[str] | None = None) -> None:
+    Failure modes (for US2 TDD):
+    - ``fail_after=N``: yield N chunks, then raise ``error`` (or a default
+      ``RuntimeError``). ``fail_after=0`` fails before any chunk.
+    - ``fail_after=None`` (default): never raises from this mechanism.
+    """
+
+    def __init__(
+        self,
+        chunks: Sequence[str] | None = None,
+        *,
+        fail_after: int | None = None,
+        error: BaseException | None = None,
+    ) -> None:
         self.chunks: list[str] = (
             list(chunks) if chunks is not None else ["Привет! ", "Как дела?"]
         )
+        self.fail_after: int | None = fail_after
+        self.error: BaseException | None = error
         self.calls: list[list[Mapping[str, Any]]] = []
+
+    def _failure(self) -> BaseException:
+        if self.error is not None:
+            return self.error
+        return RuntimeError("simulated LLM failure")
 
     async def stream_chat(
         self,
@@ -31,11 +50,15 @@ class FakeLLMClient:
         *,
         model: str | None = None,
     ) -> AsyncIterator[str]:
-        """Record the prompt and yield configured text deltas."""
+        """Record the prompt and yield configured text deltas (or fail)."""
         del model
         self.calls.append([dict(item) for item in messages])
-        for chunk in self.chunks:
+        for index, chunk in enumerate(self.chunks):
+            if self.fail_after is not None and index >= self.fail_after:
+                raise self._failure()
             yield chunk
+        if self.fail_after is not None and self.fail_after >= len(self.chunks):
+            raise self._failure()
 
 
 @pytest.fixture

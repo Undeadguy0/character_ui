@@ -116,20 +116,20 @@
 
 ### Tests for User Story 2
 
-- [ ] T040 [P] [US2] Add integration test for persist-before-LLM in backend/tests/integration/test_chat_persist_before_llm.py (user message committed before LLM call; simulated LLM failure still leaves user message in DB/history)
-- [ ] T041 [P] [US2] Add integration test for failure/retry/no-duplicate in backend/tests/integration/test_chat_sse.py (failed stream emits reply_failed; retry endpoint/stream uses same user message id; no duplicate user message; partial output not stored as completed content)
-- [ ] T042 [P] [US2] Add integration test for interrupted reply auto-restart in backend/tests/integration/test_chat_restart_recovery.py (pending orphaned reply is auto-restarted on history/load+stream flow; no manual Retry required; if restart fails show failed state)
-- [ ] T043 [P] [US2] Add unit tests for retry/state transitions in backend/tests/unit/test_chat_service.py (pending->failed hides partial; failed->pending retry same message; pending interrupted -> restart; empty/whitespace rejected)
+- [X] T040 [P] [US2] Add integration test for persist-before-LLM in backend/tests/integration/test_chat_persist_before_llm.py (user message committed before LLM call; simulated LLM failure still leaves user message in DB/history)
+- [X] T041 [P] [US2] Add integration test for failure/retry/no-duplicate in backend/tests/integration/test_chat_sse.py (failed stream emits reply_failed; retry endpoint/stream uses same user message id; no duplicate user message; partial output not stored as completed content)
+- [X] T042 [P] [US2] Add integration test for interrupted reply auto-restart in backend/tests/integration/test_chat_restart_recovery.py (pending orphaned reply is auto-restarted on history/load+stream flow; no manual Retry required; if restart fails show failed state)
+- [X] T043 [P] [US2] Add unit tests for retry/state transitions in backend/tests/unit/test_chat_service.py (pending->failed hides partial; failed->pending retry same message; pending interrupted -> restart; empty/whitespace rejected)
 
 ### Implementation for User Story 2
 
-- [ ] T044 [US2] Extend chat service failure handling in backend/app/services/chat_service.py (mark pending reply failed with user-safe error_code/message; discard partial buffered content on failure; reject empty/whitespace user content; prevent duplicate in-flight generation for same message)
-- [ ] T045 [US2] Add retry and interrupted-reply recovery in backend/app/services/chat_service.py (retry creates/resets attempt for same original user message only; detect latest orphaned pending reply and auto-restart generation on reopen/load flow; auto-restart failure becomes failed+retryable)
-- [ ] T046 [US2] Extend chat API routes in backend/app/api/chat.py (POST /api/chat/messages/{messageId}/retry returns 202 RetryAcceptedResponse; stream endpoint restarts same-message attempt; map errors to user-safe ErrorResponse; 409 for in-flight/not-retryable cases per contract)
-- [ ] T047 [P] [US2] Create ErrorBanner component in frontend/src/components/common/ErrorBanner.vue (shows user-safe error message and "Повторить" action)
-- [ ] T048 [US2] Extend useChatStream for failure/retry/restart in frontend/src/composables/useChatStream.ts (on reply_failed/disconnect hide partial text and show error state; retry calls retry endpoint and reopens stream for same message; on load detect interrupted pending reply and auto-start stream without user action)
-- [ ] T049 [US2] Extend ChatView for error/retry UX in frontend/src/components/chat/ChatView.vue (render ErrorBanner on failed reply; wire Retry to same message; keep send disabled during in-flight attempt; no duplicate user message on retry)
-- [ ] T050 [US2] Extend MessageBubble failed-state rendering in frontend/src/components/chat/MessageBubble.vue (failed reply is not shown as successful content; supports hidden-partial/error presentation state)
+- [X] T044 [US2] Extend chat service failure handling in backend/app/services/chat_service.py (mark pending reply failed with user-safe error_code/message; discard partial buffered content on failure; reject empty/whitespace user content; prevent duplicate in-flight generation for same message)
+- [X] T045 [US2] Add retry and interrupted-reply recovery in backend/app/services/chat_service.py (retry creates/resets attempt for same original user message only; detect latest orphaned pending reply and auto-restart generation on reopen/load flow; auto-restart failure becomes failed+retryable)
+- [X] T046 [US2] Extend chat API routes in backend/app/api/chat.py (POST /api/chat/messages/{messageId}/retry returns 202 RetryAcceptedResponse; stream endpoint restarts same-message attempt; map errors to user-safe ErrorResponse; 409 for in-flight/not-retryable cases per contract)
+- [X] T047 [P] [US2] Create ErrorBanner component in frontend/src/components/common/ErrorBanner.vue (shows user-safe error message and "Повторить" action)
+- [X] T048 [US2] Extend useChatStream for failure/retry/restart in frontend/src/composables/useChatStream.ts (on reply_failed/disconnect hide partial text and show error state; retry calls retry endpoint and reopens stream for same message; on load detect interrupted pending reply and auto-start stream without user action)
+- [X] T049 [US2] Extend ChatView for error/retry UX in frontend/src/components/chat/ChatView.vue (render ErrorBanner on failed reply; wire Retry to same message; keep send disabled during in-flight attempt; no duplicate user message on retry)
+- [X] T050 [US2] Extend MessageBubble failed-state rendering in frontend/src/components/chat/MessageBubble.vue (failed reply is not shown as successful content; supports hidden-partial/error presentation state)
 
 **Parallel in this phase (can run simultaneously):**
 - Wave A (tests, different files): T040, T041, T042, T043 — all parallel.
