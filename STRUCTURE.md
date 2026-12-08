@@ -6,20 +6,24 @@
 ## Дерево проекта
 
 ```text
-living-companion/
+cach_factories_testcase/
 ├── .env.example                     # шаблон переменных окружения (без секретов)
 ├── .gitignore
 ├── docker-compose.yml               # запуск backend + frontend одной командой
 ├── README.md                        # архитектура, 3 слоя, формулы, адаптация, запуск
+├── AGENTS.md                        # инструкции для AI-агентов: источники, стек, правила
+├── CLAUDE.md                        # содержит только @AGENTS.md
+├── DECISIONS.md                     # принятые решения и открытые вопросы
 ├── ТЗ.md
 ├── STRUCTURE.md                     # этот файл
-├── ai-logs/                         # история работы с AI (вести с начала проекта)
+├── design/                          # дизайн-система и макеты, см. design/README.md
+├── ai-transcripts/                  # история работы с AI (вести с начала проекта)
 │
 ├── backend/
 │   ├── Dockerfile
-│   ├── pyproject.toml               # uv/PEP 621: зависимости и скрипты
+│   ├── pyproject.toml               # uv/PEP 621: зависимости, настройки pytest/ruff/mypy
 │   ├── uv.lock
-│   └── app/
+│   ├── app/
 │       ├── main.py                  # FastAPI app, CORS, lifespan, подключение роутеров
 │       ├── config.py                # Pydantic Settings: чтение .env, дефолты, маски секретов
 │       ├── db.py                    # async engine/session (SQLAlchemy 2 + aiosqlite)
@@ -101,62 +105,61 @@ living-companion/
 │           ├── logging.py           # редактирование секретов в логах
 │           └── sse.py               # форматирование SSE-событий (token/done/mood/error)
 │
-├── frontend/
-│   ├── Dockerfile
-│   ├── package.json
-│   ├── vite.config.ts
-│   ├── tsconfig.json
-│   ├── index.html
-│   └── src/
-│       ├── main.ts
-│       ├── App.vue                  # layout: чат + панель персонажа + вкладки
-│       ├── api/
-│       │   ├── client.ts            # базовый fetch, ошибки, запрет утечки ключей
-│       │   └── chat.ts              # отправка сообщения + чтение SSE-потока
-│       ├── types/                   # TS-типы (зеркало backend schemas)
-│       ├── stores/                  # Pinia: chat, mood, memory, news, style, settings
-│       ├── composables/
-│       │   ├── useChatStream.ts     # SSE/stream, состояние "печатает…", retry
-│       │   └── useTheme.ts          # light/dark
-│       ├── components/
-│       │   ├── chat/
-│       │   │   ├── ChatView.vue
-│       │   │   ├── MessageList.vue
-│       │   │   ├── MessageBubble.vue    # user / character
-│       │   │   ├── NewsCard.vue          # карточка новости (ссылка на оригинал)
-│       │   │   ├── ChatInput.vue
-│       │   │   └── TypingIndicator.vue
-│       │   ├── character/
-│       │   │   ├── CharacterPanel.vue
-│       │   │   ├── MoodBars.vue          # скрываемые прогресс-бары эмоций
-│       │   │   └── EmotionJournal.vue    # ось, дельта, причина, уверенность, время
-│       │   ├── tabs/
-│       │   │   ├── MemoryTab.vue         # просмотр/удаление фактов
-│       │   │   ├── NewsTab.vue           # реальные новости (отдельно от вымысла)
-│       │   │   ├── StyleTab.vue          # параметры, "что изменилось и почему", сброс
-│       │   │   └── SettingsTab.vue       # LLM, RSS, evaluator + тест оценщика
-│       │   └── common/
-│       │       ├── ErrorBanner.vue       # ошибка + кнопка "Повторить"
-│       │       └── AppTabs.vue
-│       ├── styles/
-│       │   ├── tokens.css           # CSS-переменные (light/dark)
-│       │   └── base.css
-│       └── assets/
-│
-└── tests/
-    ├── conftest.py                  # test DB, фикстуры, моки клиентов
-    ├── unit/
-    │   ├── test_emotion_formulas.py # w(c), d_eff, насыщение, затухание, clamp [0,1]
-    │   ├── test_emotion_engine.py   # применение дельт, журнал, suppression, no-op при сбое
-    │   ├── test_evaluator_mapping.py# axis_map, scale, JSON-path, невалидный ответ
-    │   ├── test_prompt_builder.py   # 3 слоя отдельными блоками
-    │   ├── test_style_service.py    # коридоры, B_i не меняется, reset
-    │   └── test_news_service.py     # RSS parse/кэш, отделение от вымышленных историй
-    └── integration/
-        ├── test_chat_persist_before_llm.py # user message сохранён до вызова LLM
-        ├── test_chat_sse.py                # стриминг, ошибка, retry
-        ├── test_evaluator_failure.py       # сбой оценщика -> настроение не меняется, ответ есть
-        └── test_memory_flow.py             # извлечение факта, показ, удаление, учёт в новом диалоге
+│   └── tests/
+│       ├── conftest.py                  # test DB, фикстуры, моки клиентов
+│       ├── unit/
+│       │   ├── test_emotion_formulas.py # w(c), d_eff, насыщение, затухание, clamp [0,1]
+│       │   ├── test_emotion_engine.py   # применение дельт, журнал, suppression, no-op при сбое
+│       │   ├── test_evaluator_mapping.py# axis_map, scale, JSON-path, невалидный ответ
+│       │   ├── test_prompt_builder.py   # 3 слоя отдельными блоками
+│       │   ├── test_style_service.py    # коридоры, B_i не меняется, reset
+│       │   └── test_news_service.py     # RSS parse/кэш, отделение от вымышленных историй
+│       └── integration/
+│           ├── test_chat_persist_before_llm.py # user message сохранён до вызова LLM
+│           ├── test_chat_sse.py                # стриминг, ошибка, retry
+│           ├── test_evaluator_failure.py       # сбой оценщика -> настроение не меняется, ответ есть
+│           └── test_memory_flow.py             # извлечение факта, показ, удаление, учёт в новом диалоге
+└── frontend/
+    ├── Dockerfile
+    ├── package.json
+    ├── vite.config.ts
+    ├── tsconfig.json
+    ├── index.html
+    └── src/
+        ├── main.ts
+        ├── App.vue                  # layout: чат + панель персонажа + вкладки
+        ├── api/
+        │   ├── client.ts            # базовый fetch, ошибки, запрет утечки ключей
+        │   └── chat.ts              # отправка сообщения + чтение SSE-потока
+        ├── types/                   # TS-типы (зеркало backend schemas)
+        ├── stores/                  # Pinia: chat, mood, memory, news, style, settings
+        ├── composables/
+        │   ├── useChatStream.ts     # SSE/stream, состояние "печатает…", retry
+        │   └── useTheme.ts          # light/dark
+        ├── components/
+        │   ├── chat/
+        │   │   ├── ChatView.vue
+        │   │   ├── MessageList.vue
+        │   │   ├── MessageBubble.vue    # user / character
+        │   │   ├── NewsCard.vue          # карточка новости (ссылка на оригинал)
+        │   │   ├── ChatInput.vue
+        │   │   └── TypingIndicator.vue
+        │   ├── character/
+        │   │   ├── CharacterPanel.vue
+        │   │   ├── MoodBars.vue          # скрываемые прогресс-бары эмоций
+        │   │   └── EmotionJournal.vue    # ось, дельта, причина, уверенность, время
+        │   ├── tabs/
+        │   │   ├── MemoryTab.vue         # просмотр/удаление фактов
+        │   │   ├── NewsTab.vue           # реальные новости (отдельно от вымысла)
+        │   │   ├── StyleTab.vue          # параметры, "что изменилось и почему", сброс
+        │   │   └── SettingsTab.vue       # LLM, RSS, evaluator + тест оценщика
+        │   └── common/
+        │       ├── ErrorBanner.vue       # ошибка + кнопка "Повторить"
+        │       └── AppTabs.vue
+        ├── styles/
+        │   ├── tokens.css           # CSS-переменные (light/dark)
+        │   └── base.css
+        └── assets/
 ```
 
 ## Соответствие требованиям ТЗ
