@@ -17,15 +17,15 @@
 
 **Purpose**: Create project skeleton and tooling config. All files are independent.
 
-- [ ] T001 [P] Create backend project config in backend/pyproject.toml (uv/PEP 621 deps: fastapi, uvicorn, pydantic, pydantic-settings, sqlalchemy[asyncio], aiosqlite, openai, httpx; dev: pytest, pytest-asyncio, respx, ruff, mypy; tool config for ruff/pytest/mypy)
-- [ ] T002 [P] Create backend container image in backend/Dockerfile
-- [ ] T003 [P] Create frontend project config in frontend/package.json (Vue 3, TypeScript, Vite scripts/deps)
-- [ ] T004 [P] Create frontend Vite config in frontend/vite.config.ts
-- [ ] T005 [P] Create frontend TypeScript config in frontend/tsconfig.json
-- [ ] T006 [P] Create frontend HTML entry in frontend/index.html
-- [ ] T007 [P] Create frontend container image in frontend/Dockerfile
-- [ ] T008 [P] Create environment template in .env.example (LLM base_url/model/api_key, DB path, CORS; no secrets)
-- [ ] T009 [P] Create compose stack in docker-compose.yml (backend + frontend services)
+- [X] T001 [P] Create backend project config in backend/pyproject.toml (uv/PEP 621 deps: fastapi, uvicorn, pydantic, pydantic-settings, sqlalchemy[asyncio], aiosqlite, openai, httpx; dev: pytest, pytest-asyncio, respx, ruff, mypy; tool config for ruff/pytest/mypy)
+- [X] T002 [P] Create backend container image in backend/Dockerfile
+- [X] T003 [P] Create frontend project config in frontend/package.json (Vue 3, TypeScript, Vite scripts/deps)
+- [X] T004 [P] Create frontend Vite config in frontend/vite.config.ts
+- [X] T005 [P] Create frontend TypeScript config in frontend/tsconfig.json
+- [X] T006 [P] Create frontend HTML entry in frontend/index.html
+- [X] T007 [P] Create frontend container image in frontend/Dockerfile
+- [X] T008 [P] Create environment template in .env.example (LLM base_url/model/api_key, DB path, CORS; no secrets)
+- [X] T009 [P] Create compose stack in docker-compose.yml (backend + frontend services)
 
 **Parallel in this phase (can run simultaneously):**
 - T001, T002, T003, T004, T005, T006, T007, T008, T009 — all touch different files, no dependencies.
