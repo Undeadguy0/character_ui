@@ -1,0 +1,231 @@
+openapi: 3.1.0
+info:
+  title: Basic Chat and Delivery Reliability API
+  version: 0.1.0
+  description: |
+    Minimal chat contract for Feature 001. The user message is persisted before
+    reply generation. Character replies stream as SSE events. Retry targets the
+    same user message and never creates a duplicate user message.
+servers:
+  - url: http://localhost:8000
+    description: Local development
+
+paths:
+  /api/chat/messages:
+    get:
+      summary: Load conversation history
+      operationId: listMessages
+      description: Returns saved conversation messages in chronological order.
+      responses:
+        '200':
+          description: Conversation history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageListResponse'
+
+    post:
+      summary: Send a user message
+      operationId: createMessage
+      description: |
+        Validates and persists a non-empty user message before starting reply
+        generation. Returns the saved user message. Reply generation is started
+        by the streaming endpoint for that message.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMessageRequest'
+      responses:
+        '201':
+          description: User message persisted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '400':
+          description: Invalid input (empty/whitespace-only message)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/chat/messages/{messageId}/reply/stream:
+    get:
+      summary: Stream character reply for a user message
+      operationId: streamReply
+      description: |
+        Starts (or restarts) reply generation for the given user message and
+        streams progress as Server-Sent Events. The endpoint MUST NOT create a
+        duplicate user message. If a previous attempt was interrupted (pending)
+        or failed, calling this endpoint starts a new attempt for the same user
+        message. On failure after partial output, the server emits an error
+        event; clients MUST discard partial text and show only error + Retry.
+      parameters:
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: ID of the persisted user message to answer.
+      responses:
+        '200':
+          description: SSE stream of reply events
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              examples:
+                start:
+                  summary: Reply started
+                  value: |
+                    event: reply_started
+                    data: {"message_id":"msg_u_1","reply_message_id":"msg_a_1"}
+
+                chunk:
+                  summary: Reply chunk
+                  value: |
+                    event: reply_chunk
+                    data: {"message_id":"msg_u_1","reply_message_id":"msg_a_1","delta":"Привет! "}
+
+                done:
+                  summary: Reply completed
+                  value: |
+                    event: reply_completed
+                    data: {"message_id":"msg_u_1","reply_message_id":"msg_a_1","content":"Привет! Как дела?"}
+
+                error:
+                  summary: Reply failed (client discards partial text)
+                  value: |
+                    event: reply_failed
+                    data: {"message_id":"msg_u_1","reply_message_id":"msg_a_1","error":{"code":"reply_generation_failed","message":"Не удалось получить ответ. Попробуйте ещё раз."}}
+        '404':
+          description: User message not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Reply already in progress for this message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/chat/messages/{messageId}/retry:
+    post:
+      summary: Retry a failed reply
+      operationId: retryReply
+      description: |
+        Marks a failed reply as retryable and starts a new reply attempt for the
+        same original user message. Does not create a new user message.
+        The client then connects to the stream endpoint (or this endpoint may
+        return the stream URL) to receive the restarted reply.
+      parameters:
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Retry accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RetryAcceptedResponse'
+        '404':
+          description: User message not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Reply already in progress / not retryable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    CreateMessageRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          description: User message text; whitespace-only values are rejected.
+
+    Message:
+      type: object
+      required: [id, role, content, status, created_at]
+      properties:
+        id:
+          type: string
+        role:
+          type: string
+          enum: [user, character]
+        content:
+          type: string
+        status:
+          type: string
+          enum: [completed, pending, failed]
+        reply_to_message_id:
+          type: [string, 'null']
+        error:
+          oneOf:
+            - $ref: '#/components/schemas/ErrorObject'
+            - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+
+    MessageResponse:
+      type: object
+      required: [message]
+      properties:
+        message:
+          $ref: '#/components/schemas/Message'
+
+    MessageListResponse:
+      type: object
+      required: [messages]
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+
+    RetryAcceptedResponse:
+      type: object
+      required: [message_id, status, stream_url]
+      properties:
+        message_id:
+          type: string
+        status:
+          type: string
+          enum: [pending]
+        stream_url:
+          type: string
+          description: Relative URL to the SSE reply stream endpoint.
+
+    ErrorObject:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          example: reply_generation_failed
+        message:
+          type: string
+          description: User-safe Russian message.
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorObject'
