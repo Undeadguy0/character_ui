@@ -1,0 +1,80 @@
+{
+ "brief": "Выбранное направление «Дневник» для чата с AI-персонажем.",
+ "concepts": [
+  {
+   "id": "diary",
+   "name": "Дневник",
+   "mood": "тёплая, редакторская, неторопливая: бумага, серифы и один терракотовый акцент",
+   "pitch": "Переписка как личная корреспонденция: ответы Миры набраны серифом, реплики пользователя — как записки на кремовой бумаге, новости — как газетные вырезки. Личная история внутри ответа получает штамп «вымысел».",
+   "traits": [
+    "Lora + Golos Text",
+    "радиусы 8–20",
+    "воздушно",
+    "тёплая бумага",
+    "штамп «вымысел»"
+   ],
+   "palette": {
+    "light": {
+     "bg": "#F4EEE2",
+     "surface": "#FFFCF6",
+     "text": "#241F18",
+     "textMuted": "#665C4E",
+     "primary": "#A8452B",
+     "onPrimary": "#FFF9F2",
+     "accent": "#3E5A43",
+     "success": "#3A553D",
+     "warning": "#8A5A00",
+     "danger": "#A33024",
+     "info": "#2F5C87",
+     "outline": "#857B6B",
+     "line": "#DED3BF",
+     "wash": "#FBE9E1"
+    },
+    "dark": {
+     "bg": "#181410",
+     "surface": "#241F19",
+     "text": "#F3EBDD",
+     "textMuted": "#B7AA97",
+     "primary": "#E68C70",
+     "onPrimary": "#3A130B",
+     "accent": "#A8C49A",
+     "success": "#A8C49A",
+     "warning": "#E9BE72",
+     "danger": "#FF9A8A",
+     "info": "#9CC3F0",
+     "outline": "#7A6E5E",
+     "line": "#3C342A",
+     "wash": "#332C24"
+    }
+   },
+   "fonts": {
+    "heading": {
+     "family": "Lora",
+     "weight": 600,
+     "googleSpec": "Lora:ital,wght@0,400;0,500;0,600;1,400;1,500"
+    },
+    "body": {
+     "family": "Golos Text",
+     "googleSpec": "Golos+Text:wght@400;500;600;700"
+    },
+    "mono": {
+     "family": "IBM Plex Mono",
+     "googleSpec": "IBM+Plex+Mono:wght@400;500;600"
+    }
+   },
+   "shape": {
+    "radius": {
+     "sm": 8,
+     "md": 12,
+     "lg": 16,
+     "xl": 20
+    },
+    "density": "airy",
+    "elevation": "soft"
+   },
+   "screens": [
+    "desktop"
+   ]
+  }
+ ]
+}

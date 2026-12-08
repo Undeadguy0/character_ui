@@ -1,0 +1,1033 @@
+{
+ "meta": {
+  "name": "Дневник",
+  "slug": "dnevnik",
+  "tagline": "Тёплая бумага, серифы и терракотовый акцент; личная корреспонденция с AI-персонажем.",
+  "package": "app.fonar.ui.theme",
+  "platforms": [
+   "web"
+  ]
+ },
+ "primitives": {
+  "paper": {
+   "100": "#FFFFFF",
+   "99": "#FFF9F2",
+   "98": "#FFFCF6",
+   "96": "#F8F1E3",
+   "94": "#F4EEE2",
+   "92": "#EFE7D8",
+   "90": "#EAE1D1",
+   "85": "#E6DCC9",
+   "80": "#DED3BF",
+   "95": "#F6EFE2"
+  },
+  "ink": {
+   "10": "#241F18",
+   "30": "#3E372D",
+   "40": "#554C3F",
+   "50": "#665C4E",
+   "60": "#7A6E5E"
+  },
+  "deep": {
+   "4": "#100D0A",
+   "8": "#181410",
+   "12": "#1E1914",
+   "15": "#241F19",
+   "18": "#2B251E",
+   "22": "#332C24",
+   "28": "#3C342A",
+   "45": "#7A6E5E",
+   "60": "#9A8D7A",
+   "70": "#B7AA97",
+   "90": "#E3DACB",
+   "95": "#F3EBDD"
+  },
+  "terracotta": {
+   "10": "#3A130B",
+   "20": "#5A1F12",
+   "30": "#7E2F1C",
+   "35": "#913A24",
+   "40": "#A8452B",
+   "50": "#B9553A",
+   "60": "#C97A5F",
+   "70": "#D99880",
+   "80": "#E68C70",
+   "85": "#F0A58C",
+   "90": "#F8D7C9",
+   "95": "#FBE9E1"
+  },
+  "olive": {
+   "20": "#22331F",
+   "30": "#2F462F",
+   "35": "#3A553D",
+   "40": "#3E5A43",
+   "50": "#567057",
+   "60": "#7A947B",
+   "70": "#9DB39D",
+   "80": "#A8C49A",
+   "90": "#DCE8D6",
+   "95": "#EDF3E8"
+  },
+  "amber": {
+   "20": "#3B2A10",
+   "30": "#5E4314",
+   "35": "#7A5A17",
+   "40": "#8A5A00",
+   "50": "#A87518",
+   "60": "#C79A4C",
+   "70": "#D9B26E",
+   "80": "#E9BE72",
+   "90": "#F7E7C6",
+   "95": "#FBF2DE"
+  },
+  "coral": {
+   "20": "#3D120D",
+   "30": "#6B1D15",
+   "35": "#8A271C",
+   "40": "#A33024",
+   "50": "#B84A3B",
+   "60": "#D07062",
+   "70": "#E28C7E",
+   "80": "#FF9A8A",
+   "85": "#F0A58C",
+   "90": "#F9E7E2",
+   "95": "#FCEEEB"
+  },
+  "blue": {
+   "20": "#12283F",
+   "30": "#1E3E5F",
+   "35": "#2A4E75",
+   "40": "#2F5C87",
+   "50": "#4475A3",
+   "60": "#6B95BD",
+   "70": "#8FB3D4",
+   "80": "#9CC3F0",
+   "90": "#DCE8F4",
+   "95": "#EDF3F9"
+  },
+  "plum": {
+   "20": "#2D1E36",
+   "35": "#55355F",
+   "40": "#6A4A7A",
+   "60": "#8E6F9C",
+   "80": "#C7A6D6",
+   "90": "#EDE2F2",
+   "95": "#F5EEF8"
+  },
+  "wheat": {
+   "20": "#3A2C12",
+   "40": "#7A5A17",
+   "60": "#B98A3E",
+   "80": "#D9B26E",
+   "85": "#EFE2C6",
+   "90": "#F6EBD3",
+   "95": "#FBF4E6"
+  },
+  "stone": {
+   "20": "#2E2A24",
+   "30": "#443E35",
+   "40": "#5C5448",
+   "50": "#6F6658",
+   "60": "#857B6B",
+   "70": "#9C9282",
+   "80": "#B7AA97",
+   "90": "#E3DACB",
+   "92": "#EDE7DC",
+   "95": "#F2EBDD"
+  }
+ },
+ "semantic": {
+  "light": {
+   "primary": "terracotta.40",
+   "onPrimary": "paper.99",
+   "primaryContainer": "terracotta.95",
+   "onPrimaryContainer": "terracotta.20",
+   "secondary": "ink.50",
+   "onSecondary": "paper.100",
+   "secondaryContainer": "paper.92",
+   "onSecondaryContainer": "ink.10",
+   "tertiary": "olive.40",
+   "onTertiary": "paper.100",
+   "tertiaryContainer": "olive.90",
+   "onTertiaryContainer": "olive.20",
+   "error": "coral.40",
+   "onError": "paper.100",
+   "errorContainer": "coral.95",
+   "onErrorContainer": "coral.20",
+   "background": "paper.94",
+   "onBackground": "ink.10",
+   "surface": "paper.98",
+   "onSurface": "ink.10",
+   "surfaceVariant": "paper.92",
+   "onSurfaceVariant": "ink.50",
+   "outline": "stone.60",
+   "outlineVariant": "paper.80",
+   "inverseSurface": "ink.10",
+   "inverseOnSurface": "paper.95",
+   "inversePrimary": "terracotta.80",
+   "scrim": "deep.4",
+   "surfaceTint": "terracotta.40",
+   "surfaceContainerLowest": "paper.100",
+   "surfaceContainerLow": "paper.98",
+   "surfaceContainer": "paper.98",
+   "surfaceContainerHigh": "paper.96",
+   "surfaceContainerHighest": "paper.92",
+   "surfaceBright": "paper.100",
+   "surfaceDim": "paper.92"
+  },
+  "dark": {
+   "primary": "terracotta.80",
+   "onPrimary": "terracotta.10",
+   "primaryContainer": "terracotta.20",
+   "onPrimaryContainer": "terracotta.90",
+   "secondary": "deep.70",
+   "onSecondary": "deep.8",
+   "secondaryContainer": "deep.22",
+   "onSecondaryContainer": "deep.95",
+   "tertiary": "olive.80",
+   "onTertiary": "olive.20",
+   "tertiaryContainer": "olive.20",
+   "onTertiaryContainer": "olive.80",
+   "error": "coral.80",
+   "onError": "coral.20",
+   "errorContainer": "coral.20",
+   "onErrorContainer": "coral.85",
+   "background": "deep.8",
+   "onBackground": "deep.95",
+   "surface": "deep.15",
+   "onSurface": "deep.95",
+   "surfaceVariant": "deep.18",
+   "onSurfaceVariant": "deep.70",
+   "outline": "deep.45",
+   "outlineVariant": "deep.28",
+   "inverseSurface": "deep.95",
+   "inverseOnSurface": "deep.15",
+   "inversePrimary": "terracotta.40",
+   "scrim": "deep.4",
+   "surfaceTint": "terracotta.80",
+   "surfaceContainerLowest": "deep.4",
+   "surfaceContainerLow": "deep.12",
+   "surfaceContainer": "deep.15",
+   "surfaceContainerHigh": "deep.18",
+   "surfaceContainerHighest": "deep.22",
+   "surfaceBright": "deep.22",
+   "surfaceDim": "deep.8"
+  }
+ },
+ "extended": {
+  "light": {
+   "success": [
+    "olive.35",
+    "olive.90"
+   ],
+   "warning": [
+    "amber.40",
+    "amber.95"
+   ],
+   "info": [
+    "blue.40",
+    "blue.95"
+   ],
+   "neutral": [
+    "stone.40",
+    "stone.92"
+   ],
+   "fiction": [
+    "amber.40",
+    "amber.95"
+   ],
+   "news": [
+    "blue.40",
+    "blue.95"
+   ],
+   "moodJoy": [
+    "amber.40",
+    "amber.95"
+   ],
+   "moodAnger": [
+    "coral.40",
+    "coral.95"
+   ],
+   "moodSadness": [
+    "blue.40",
+    "blue.95"
+   ],
+   "moodFear": [
+    "plum.40",
+    "plum.90"
+   ],
+   "moodInterest": [
+    "olive.40",
+    "olive.90"
+   ],
+   "moodTrust": [
+    "terracotta.40",
+    "terracotta.95"
+   ],
+   "online": [
+    "olive.40",
+    "olive.90"
+   ],
+   "typing": [
+    "blue.40",
+    "blue.95"
+   ],
+   "llmError": [
+    "coral.40",
+    "coral.95"
+   ],
+   "providerOk": [
+    "olive.40",
+    "olive.90"
+   ],
+   "providerMissing": [
+    "coral.40",
+    "coral.95"
+   ],
+   "feedbackUp": [
+    "olive.40",
+    "olive.90"
+   ],
+   "feedbackDown": [
+    "coral.40",
+    "coral.95"
+   ],
+   "statusNew": [
+    "blue.40",
+    "blue.95"
+   ],
+   "statusDone": [
+    "olive.40",
+    "olive.90"
+   ],
+   "statusRejected": [
+    "coral.40",
+    "coral.95"
+   ],
+   "statusCancelled": [
+    "stone.40",
+    "stone.92"
+   ],
+   "urgent": [
+    "coral.40",
+    "coral.95"
+   ],
+   "tag": [
+    "olive.40",
+    "olive.90"
+   ]
+  },
+  "dark": {
+   "success": [
+    "olive.80",
+    "olive.20"
+   ],
+   "warning": [
+    "amber.80",
+    "amber.20"
+   ],
+   "info": [
+    "blue.80",
+    "blue.20"
+   ],
+   "neutral": [
+    "stone.80",
+    "stone.20"
+   ],
+   "fiction": [
+    "amber.80",
+    "amber.20"
+   ],
+   "news": [
+    "blue.80",
+    "blue.20"
+   ],
+   "moodJoy": [
+    "amber.80",
+    "amber.20"
+   ],
+   "moodAnger": [
+    "coral.80",
+    "coral.20"
+   ],
+   "moodSadness": [
+    "blue.80",
+    "blue.20"
+   ],
+   "moodFear": [
+    "plum.80",
+    "plum.20"
+   ],
+   "moodInterest": [
+    "olive.80",
+    "olive.20"
+   ],
+   "moodTrust": [
+    "terracotta.80",
+    "terracotta.20"
+   ],
+   "online": [
+    "olive.80",
+    "olive.20"
+   ],
+   "typing": [
+    "blue.80",
+    "blue.20"
+   ],
+   "llmError": [
+    "coral.80",
+    "coral.20"
+   ],
+   "providerOk": [
+    "olive.80",
+    "olive.20"
+   ],
+   "providerMissing": [
+    "coral.80",
+    "coral.20"
+   ],
+   "feedbackUp": [
+    "olive.80",
+    "olive.20"
+   ],
+   "feedbackDown": [
+    "coral.80",
+    "coral.20"
+   ],
+   "statusNew": [
+    "blue.80",
+    "blue.20"
+   ],
+   "statusDone": [
+    "olive.80",
+    "olive.20"
+   ],
+   "statusRejected": [
+    "coral.80",
+    "coral.20"
+   ],
+   "statusCancelled": [
+    "stone.80",
+    "stone.20"
+   ],
+   "urgent": [
+    "coral.80",
+    "coral.20"
+   ],
+   "tag": [
+    "olive.80",
+    "olive.20"
+   ]
+  }
+ },
+ "extra": {
+  "light": {
+   "card": "paper.98",
+   "surface2": "paper.96",
+   "fictionBg": "amber.95",
+   "fictionLine": "amber.60",
+   "userBubble": "wheat.85",
+   "userBubbleBorder": "wheat.60",
+   "primaryPressed": "terracotta.30",
+   "skeleton": "paper.92",
+   "skeletonHighlight": "paper.98",
+   "divider": "paper.80",
+   "navBar": "paper.98",
+   "navIndicator": "terracotta.95",
+   "tooltipBg": "ink.10",
+   "tooltipFg": "paper.95",
+   "paperRule": "paper.90",
+   "moodTrack": "paper.90"
+  },
+  "dark": {
+   "card": "deep.15",
+   "surface2": "deep.18",
+   "fictionBg": "amber.20",
+   "fictionLine": "amber.60",
+   "userBubble": "wheat.20",
+   "userBubbleBorder": "wheat.40",
+   "primaryPressed": "terracotta.70",
+   "skeleton": "deep.18",
+   "skeletonHighlight": "deep.22",
+   "divider": "deep.28",
+   "navBar": "deep.15",
+   "navIndicator": "deep.22",
+   "tooltipBg": "deep.95",
+   "tooltipFg": "deep.15",
+   "paperRule": "deep.22",
+   "moodTrack": "deep.22"
+  }
+ },
+ "typography": {
+  "fonts": {
+   "heading": {
+    "family": "Lora",
+    "fallback": "Georgia, 'Times New Roman', serif",
+    "googleSpec": "Lora:ital,wght@0,400;0,500;0,600;1,400;1,500",
+    "weight": 600
+   },
+   "sans": {
+    "family": "Golos Text",
+    "fallback": "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+    "googleSpec": "Golos+Text:wght@400;500;600;700"
+   },
+   "mono": {
+    "family": "IBM Plex Mono",
+    "fallback": "ui-monospace, SFMono-Regular, Menlo, monospace",
+    "googleSpec": "IBM+Plex+Mono:wght@400;500;600"
+   }
+  },
+  "scale": {
+   "displayLarge": [
+    48,
+    56,
+    600,
+    -0.5,
+    "heading"
+   ],
+   "displayMedium": [
+    40,
+    48,
+    600,
+    -0.4,
+    "heading"
+   ],
+   "displaySmall": [
+    34,
+    42,
+    600,
+    -0.3,
+    "heading"
+   ],
+   "headlineLarge": [
+    28,
+    36,
+    600,
+    -0.2,
+    "heading"
+   ],
+   "headlineMedium": [
+    24,
+    32,
+    600,
+    -0.2,
+    "heading"
+   ],
+   "headlineSmall": [
+    20,
+    28,
+    600,
+    0,
+    "heading"
+   ],
+   "titleLarge": [
+    18,
+    26,
+    600,
+    0,
+    "heading"
+   ],
+   "titleMedium": [
+    16,
+    24,
+    600,
+    0,
+    "sans"
+   ],
+   "titleSmall": [
+    14,
+    20,
+    600,
+    0.1,
+    "sans"
+   ],
+   "bodyLarge": [
+    16,
+    24,
+    400,
+    0,
+    "sans"
+   ],
+   "bodyMedium": [
+    14,
+    21,
+    400,
+    0,
+    "sans"
+   ],
+   "bodySmall": [
+    12,
+    18,
+    400,
+    0.1,
+    "sans"
+   ],
+   "labelLarge": [
+    14,
+    20,
+    600,
+    0.1,
+    "sans"
+   ],
+   "labelMedium": [
+    12,
+    16,
+    600,
+    0.2,
+    "sans"
+   ],
+   "labelSmall": [
+    11,
+    16,
+    500,
+    0.2,
+    "sans"
+   ],
+   "monoBody": [
+    12,
+    16,
+    400,
+    0,
+    "mono"
+   ],
+   "monoLabel": [
+    10,
+    14,
+    500,
+    0.4,
+    "mono"
+   ],
+   "monoTitle": [
+    14,
+    20,
+    500,
+    0,
+    "mono"
+   ],
+   "overline": [
+    10,
+    14,
+    600,
+    1.2,
+    "sans"
+   ],
+   "messageBody": [
+    14,
+    22,
+    400,
+    0,
+    "heading"
+   ],
+   "messageBodyLarge": [
+    15,
+    23,
+    400,
+    0,
+    "heading"
+   ],
+   "messageMeta": [
+    10,
+    14,
+    600,
+    0.2,
+    "sans"
+   ],
+   "moodValue": [
+    24,
+    28,
+    600,
+    -0.2,
+    "heading"
+   ]
+  }
+ },
+ "shape": {
+  "radius": {
+   "xs": 4,
+   "sm": 8,
+   "md": 12,
+   "lg": 16,
+   "xl": 20,
+   "full": 9999
+  }
+ },
+ "spacing": {
+  "scale": {
+   "none": 0,
+   "xxs": 2,
+   "xs": 4,
+   "sm": 8,
+   "md": 12,
+   "lg": 16,
+   "xl": 20,
+   "xxl": 24,
+   "xxxl": 32,
+   "huge": 48,
+   "screenHorizontal": 24,
+   "cardPadding": 16,
+   "listGap": 12,
+   "sectionGap": 24,
+   "touchTarget": 48,
+   "chatGutter": 26,
+   "panelPadding": 20,
+   "bubbleGap": 12,
+   "messageGap": 14
+  }
+ },
+ "motion": {
+  "duration": {
+   "short1": 50,
+   "short2": 100,
+   "short3": 150,
+   "short4": 200,
+   "medium1": 250,
+   "medium2": 300,
+   "medium3": 350,
+   "medium4": 400,
+   "long1": 450,
+   "long2": 500,
+   "typingPulse": 1200,
+   "shimmer": 1600
+  },
+  "easing": {
+   "standard": [
+    0.2,
+    0,
+    0,
+    1
+   ],
+   "standardDecelerate": [
+    0,
+    0,
+    0,
+    1
+   ],
+   "standardAccelerate": [
+    0.3,
+    0,
+    1,
+    1
+   ],
+   "emphasizedDecelerate": [
+    0.05,
+    0.7,
+    0.1,
+    1
+   ],
+   "emphasizedAccelerate": [
+    0.3,
+    0,
+    0.8,
+    0.15
+   ]
+  }
+ },
+ "elevation": {
+  "level0": 0,
+  "level1": 1,
+  "level2": 3,
+  "level3": 6,
+  "level4": 8,
+  "level5": 12
+ },
+ "components": {
+  "button.primary": {
+   "bg": "primary",
+   "fg": "onPrimary",
+   "pressedBg": "primaryPressed"
+  },
+  "button.secondary": {
+   "bg": "secondaryContainer",
+   "fg": "onSecondaryContainer"
+  },
+  "button.outline": {
+   "border": "outline",
+   "fg": "primary"
+  },
+  "button.text": {
+   "fg": "primary"
+  },
+  "button.danger": {
+   "bg": "error",
+   "fg": "onError"
+  },
+  "input": {
+   "bg": "surface",
+   "border": "outline",
+   "fg": "onSurface",
+   "placeholder": "onSurfaceVariant",
+   "focusBorder": "primary",
+   "errorBorder": "error"
+  },
+  "card": {
+   "bg": "card",
+   "border": "divider",
+   "fg": "onSurface"
+  },
+  "chip": {
+   "bg": "surfaceContainerHigh",
+   "fg": "onSurfaceVariant",
+   "selectedBg": "primaryContainer",
+   "selectedFg": "onPrimaryContainer"
+  },
+  "nav": {
+   "bg": "navBar",
+   "fg": "onSurfaceVariant",
+   "activeFg": "primary",
+   "indicator": "navIndicator"
+  },
+  "snackbar": {
+   "bg": "inverseSurface",
+   "fg": "inverseOnSurface",
+   "action": "inversePrimary"
+  },
+  "divider": {
+   "line": "divider"
+  },
+  "skeleton": {
+   "bg": "skeleton",
+   "highlight": "skeletonHighlight"
+  },
+  "message.user": {
+   "bg": "userBubble",
+   "fg": "onSurface",
+   "border": "userBubbleBorder"
+  },
+  "message.character": {
+   "bg": "card",
+   "fg": "onSurface",
+   "border": "divider"
+  },
+  "message.news": {
+   "bg": "card",
+   "fg": "onSurface",
+   "border": "divider"
+  },
+  "message.fiction": {
+   "bg": "fictionBg",
+   "fg": "onSurface",
+   "border": "fictionLine"
+  },
+  "mood.track": {
+   "bg": "moodTrack",
+   "fill": "primary"
+  },
+  "slider.track": {
+   "bg": "moodTrack",
+   "fill": "primary",
+   "thumb": "surface",
+   "border": "primary",
+   "band": "primaryContainer"
+  },
+  "tab.active": {
+   "fg": "primary",
+   "indicator": "primary"
+  },
+  "tab.inactive": {
+   "fg": "onSurfaceVariant"
+  },
+  "sheet": {
+   "bg": "card",
+   "border": "divider"
+  },
+  "tooltip": {
+   "bg": "tooltipBg",
+   "fg": "tooltipFg"
+  },
+  "status.online": {
+   "bg": "onlineContainer",
+   "fg": "online"
+  },
+  "status.typing": {
+   "bg": "typingContainer",
+   "fg": "typing"
+  },
+  "status.llmError": {
+   "bg": "llmErrorContainer",
+   "fg": "llmError"
+  },
+  "status.providerOk": {
+   "bg": "providerOkContainer",
+   "fg": "providerOk"
+  },
+  "status.providerMissing": {
+   "bg": "providerMissingContainer",
+   "fg": "providerMissing"
+  },
+  "status.fiction": {
+   "bg": "fictionContainer",
+   "fg": "fiction"
+  },
+  "status.news": {
+   "bg": "newsContainer",
+   "fg": "news"
+  },
+  "status.moodJoy": {
+   "bg": "moodJoyContainer",
+   "fg": "moodJoy"
+  },
+  "status.moodAnger": {
+   "bg": "moodAngerContainer",
+   "fg": "moodAnger"
+  },
+  "status.moodSadness": {
+   "bg": "moodSadnessContainer",
+   "fg": "moodSadness"
+  },
+  "status.moodFear": {
+   "bg": "moodFearContainer",
+   "fg": "moodFear"
+  },
+  "status.moodInterest": {
+   "bg": "moodInterestContainer",
+   "fg": "moodInterest"
+  },
+  "status.moodTrust": {
+   "bg": "moodTrustContainer",
+   "fg": "moodTrust"
+  },
+  "status.feedbackUp": {
+   "bg": "feedbackUpContainer",
+   "fg": "feedbackUp"
+  },
+  "status.feedbackDown": {
+   "bg": "feedbackDownContainer",
+   "fg": "feedbackDown"
+  },
+  "status.urgent": {
+   "bg": "urgentContainer",
+   "fg": "urgent"
+  },
+  "status.tag": {
+   "bg": "tagContainer",
+   "fg": "tag"
+  },
+  "status.neutral": {
+   "bg": "neutralContainer",
+   "fg": "neutral"
+  },
+  "status.success": {
+   "bg": "successContainer",
+   "fg": "success"
+  },
+  "status.warning": {
+   "bg": "warningContainer",
+   "fg": "warning"
+  },
+  "status.info": {
+   "bg": "infoContainer",
+   "fg": "info"
+  },
+  "status.error": {
+   "bg": "errorContainer",
+   "fg": "error"
+  },
+  "status.cancelled": {
+   "bg": "statusCancelledContainer",
+   "fg": "statusCancelled"
+  },
+  "status.new": {
+   "bg": "statusNewContainer",
+   "fg": "statusNew"
+  },
+  "status.done": {
+   "bg": "statusDoneContainer",
+   "fg": "statusDone"
+  },
+  "status.rejected": {
+   "bg": "statusRejectedContainer",
+   "fg": "statusRejected"
+  }
+ },
+ "preview": {
+  "density": "airy",
+  "elevation": "soft"
+ },
+ "contrastPairs": [
+  [
+   "onSurface",
+   "userBubble"
+  ],
+  [
+   "onSurfaceVariant",
+   "userBubble"
+  ],
+  [
+   "onSurface",
+   "fictionBg"
+  ],
+  [
+   "fiction",
+   "fictionBg"
+  ],
+  [
+   "primary",
+   "fictionBg"
+  ],
+  [
+   "onSurface",
+   "surface2"
+  ],
+  [
+   "onSurfaceVariant",
+   "surface2"
+  ],
+  [
+   "onSurface",
+   "navBar"
+  ],
+  [
+   "onSurfaceVariant",
+   "navBar"
+  ],
+  [
+   "primary",
+   "navIndicator"
+  ],
+  [
+   "onPrimary",
+   "primaryPressed"
+  ],
+  [
+   "tooltipFg",
+   "tooltipBg"
+  ],
+  [
+   "onSurface",
+   "card"
+  ],
+  [
+   "onSurfaceVariant",
+   "card"
+  ],
+  [
+   "primary",
+   "card"
+  ],
+  [
+   "error",
+   "card"
+  ],
+  [
+   "tertiary",
+   "card"
+  ],
+  [
+   "outline",
+   "card",
+   "ui"
+  ],
+  [
+   "error",
+   "errorContainer"
+  ],
+  [
+   "onPrimary",
+   "feedbackUp"
+  ],
+  [
+   "onPrimary",
+   "feedbackDown"
+  ]
+ ]
+}
