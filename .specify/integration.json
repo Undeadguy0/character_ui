@@ -4,7 +4,8 @@
   "installed_integrations": [
     "opencode",
     "claude",
-    "codex"
+    "codex",
+    "grok"
   ],
   "integration_settings": {
     "opencode": {
@@ -16,6 +17,10 @@
       "invoke_separator": "-"
     },
     "codex": {
+      "script": "sh",
+      "invoke_separator": "-"
+    },
+    "grok": {
       "script": "sh",
       "invoke_separator": "-"
     }
