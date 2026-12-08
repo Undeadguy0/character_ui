@@ -177,10 +177,10 @@
 
 **Purpose**: Final validation and repo-level delivery artifacts.
 
-- [ ] T057 [P] Add backend test fixtures and secret-safe logging guard in backend/tests/conftest.py (async test DB/session fixture, test app/client fixture, fake LLM/respx helpers; ensure no secrets in test config)
-- [ ] T058 [P] Add frontend chat view smoke/manual-test note in specs/001-basic-chat-reliability/quickstart.md (only if implementation details require path/command updates; keep as validation guide)
-- [ ] T059 Run backend quality gates in backend/ (`uv run pytest`, `uv run ruff check .`, `uv run ruff format . --check`, `uv run mypy app`) and fix any issues in touched backend files under backend/app/ and backend/tests/
-- [ ] T060 Run quickstart.md end-to-end validation scenarios from specs/001-basic-chat-reliability/quickstart.md and record any follow-up in DECISIONS.md if an ambiguity required a decision
+- [X] T057 [P] Add backend test fixtures and secret-safe logging guard in backend/tests/conftest.py (async test DB/session fixture, test app/client fixture, fake LLM/respx helpers; ensure no secrets in test config)
+- [X] T058 [P] Add frontend chat view smoke/manual-test note in specs/001-basic-chat-reliability/quickstart.md (only if implementation details require path/command updates; keep as validation guide)
+- [X] T059 Run backend quality gates in backend/ (`uv run pytest`, `uv run ruff check .`, `uv run ruff format . --check`, `uv run mypy app`) and fix any issues in touched backend files under backend/app/ and backend/tests/
+- [X] T060 Run quickstart.md end-to-end validation scenarios from specs/001-basic-chat-reliability/quickstart.md and record any follow-up in DECISIONS.md if an ambiguity required a decision
 
 **Parallel in this phase (can run simultaneously):**
 - Wave A (different files): T057, T058

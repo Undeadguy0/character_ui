@@ -21,7 +21,7 @@ uv sync
 uv run uvicorn app.main:app --reload
 ```
 
-Expected: API starts locally (default `http://localhost:8000`).
+Expected: API starts at `http://localhost:8000` (OpenAPI at `/docs`).
 
 ### Frontend (`frontend/`)
 
@@ -30,7 +30,18 @@ npm install
 npm run dev
 ```
 
-Expected: chat UI opens in browser and loads conversation history.
+Expected: Vite serves the chat UI at `http://localhost:5173`. Dev proxy forwards
+`/api` to the backend (`vite.config.ts` → `http://localhost:8000`).
+
+Primary UI entry: `frontend/src/components/chat/ChatView.vue` (mounted from
+`App.vue`). Smoke-check that the view loads history, shows the input, and can
+send a message when the backend is up.
+
+Optional frontend unit/smoke (Vitest):
+
+```bash
+npm test
+```
 
 ### Full stack (repo root)
 
@@ -38,13 +49,14 @@ Expected: chat UI opens in browser and loads conversation history.
 docker compose up --build
 ```
 
-Expected: backend + frontend start with one command.
+Expected: backend on host port `8000`, frontend (nginx) on host port `80`.
+Requires root `.env` (from `.env.example`).
 
 ## Validation Scenarios
 
 ### 1. Happy path (US1)
 
-1. Open chat.
+1. Open chat (`ChatView`).
 2. Send a non-empty message.
 3. Observe "печатает…" indicator.
 4. Observe character reply appearing progressively.

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from pathlib import Path
 
+from sqlalchemy.engine.url import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncAttrs,
     AsyncEngine,
@@ -20,9 +22,22 @@ class Base(AsyncAttrs, DeclarativeBase):
     """Declarative base for ORM models."""
 
 
+def ensure_sqlite_parent_dir(database_url: str) -> None:
+    """Create the parent directory for a SQLite file URL if it is missing."""
+    url = make_url(database_url)
+    if url.get_backend_name() != "sqlite":
+        return
+    database = url.database
+    if not database or database == ":memory:":
+        return
+    parent = Path(database).expanduser().resolve().parent
+    parent.mkdir(parents=True, exist_ok=True)
+
+
 def create_engine() -> AsyncEngine:
     """Create an async engine from application settings."""
     settings = get_settings()
+    ensure_sqlite_parent_dir(settings.database_url)
     return create_async_engine(settings.database_url, echo=False)
 
 
@@ -37,6 +52,7 @@ async_session_factory: async_sessionmaker[AsyncSession] = async_sessionmaker(
 
 async def init_db() -> None:
     """Create all tables registered on Base.metadata."""
+    ensure_sqlite_parent_dir(get_settings().database_url)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
