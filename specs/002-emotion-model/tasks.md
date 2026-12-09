@@ -29,9 +29,9 @@ Web application: backend at `backend/app/`, tests at `backend/tests/`, frontend 
 
 **Purpose**: Pin the numeric constants that block all formula work, and add evaluator configuration.
 
-- [ ] T001 Resolve and record the remaining numeric decisions in `DECISIONS.md`: item #6 (whether opposite-emotion suppression is enabled, its `α`, and the opposite pairs) and the exact values in item #7 (`γ`, `B_i`, `s_i`, `h_i` per axis). Record decision, rationale, affected files. Values: `γ ≥ 1`; `B_i` in 0..1; `s_i ≥ 0`; `h_i > 0` in hours with joy/anger/sadness/fear ≈ 2–4 h, interest ≈ 6 h, trust ≈ 24–48 h.
-- [ ] T002 Extend `backend/app/config.py` with evaluator settings: `evaluator_enabled` (bool, default true), `evaluator_provider_kind` (default `"jev"`), `evaluator_url`, `evaluator_timeout_sec` (default 8), `evaluator_api_key` as `SecretStr`, plus response-mapping fields (`confidence_path`, `deltas_path`, `delta_scale`, axis map). Add masked values to `Settings.safe_repr()`; never expose the raw key.
-- [ ] T003 [P] Update `.env.example` with secret-free evaluator placeholders (`EVALUATOR_ENABLED`, `EVALUATOR_PROVIDER_KIND`, `EVALUATOR_URL`, `EVALUATOR_TIMEOUT_SEC`, `EVALUATOR_API_KEY=`) and a comment that keys live only in `.env`.
+- [X] T001 Resolve and record the remaining numeric decisions in `DECISIONS.md`: item #6 (whether opposite-emotion suppression is enabled, its `α`, and the opposite pairs) and the exact values in item #7 (`γ`, `B_i`, `s_i`, `h_i` per axis). Record decision, rationale, affected files. Values: `γ ≥ 1`; `B_i` in 0..1; `s_i ≥ 0`; `h_i > 0` in hours with joy/anger/sadness/fear ≈ 2–4 h, interest ≈ 6 h, trust ≈ 24–48 h.
+- [X] T002 Extend `backend/app/config.py` with evaluator settings: `evaluator_enabled` (bool, default true), `evaluator_provider_kind` (default `"jev"`), `evaluator_url`, `evaluator_timeout_sec` (default 8), `evaluator_api_key` as `SecretStr`, plus response-mapping fields (`confidence_path`, `deltas_path`, `delta_scale`, axis map). Add masked values to `Settings.safe_repr()`; never expose the raw key.
+- [X] T003 [P] Update `.env.example` with secret-free evaluator placeholders (`EVALUATOR_ENABLED`, `EVALUATOR_PROVIDER_KIND`, `EVALUATOR_URL`, `EVALUATOR_TIMEOUT_SEC`, `EVALUATOR_API_KEY=`) and a comment that keys live only in `.env`.
 
 **Checkpoint**: Constants and configuration exist; formula work can start.
 

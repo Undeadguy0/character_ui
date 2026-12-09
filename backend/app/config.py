@@ -35,8 +35,20 @@ def mask_secret(value: str | SecretStr | None, *, visible: int = 4) -> str:
     return f"{raw[:visible]}***"
 
 
+def _default_evaluator_axis_map() -> dict[str, str]:
+    """Identity map from provider axis names to the six internal emotion axes."""
+    return {
+        "joy": "joy",
+        "anger": "anger",
+        "sadness": "sadness",
+        "fear": "fear",
+        "interest": "interest",
+        "trust": "trust",
+    }
+
+
 class Settings(BaseSettings):
-    """Runtime configuration for LLM, database, and CORS."""
+    """Runtime configuration for LLM, evaluator, database, and CORS."""
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),
@@ -58,6 +70,55 @@ class Settings(BaseSettings):
         default=SecretStr(""),
         validation_alias="OPENAI_API_KEY",
         description="Provider API key (never log the raw value)",
+    )
+
+    evaluator_enabled: bool = Field(
+        default=True,
+        validation_alias="EVALUATOR_ENABLED",
+        description="Whether emotion evaluation runs for user messages",
+    )
+    evaluator_provider_kind: str = Field(
+        default="jev",
+        validation_alias="EVALUATOR_PROVIDER_KIND",
+        description="Evaluator backend kind (jev, http_json, ...)",
+    )
+    evaluator_url: str = Field(
+        default="",
+        validation_alias="EVALUATOR_URL",
+        description="Emotion evaluator HTTP endpoint URL",
+    )
+    evaluator_timeout_sec: float = Field(
+        default=8.0,
+        validation_alias="EVALUATOR_TIMEOUT_SEC",
+        description="Evaluator HTTP timeout in seconds",
+    )
+    evaluator_api_key: SecretStr = Field(
+        default=SecretStr(""),
+        validation_alias="EVALUATOR_API_KEY",
+        description="Evaluator API key (never log the raw value)",
+    )
+    evaluator_confidence_path: str = Field(
+        default="confidence",
+        validation_alias="EVALUATOR_CONFIDENCE_PATH",
+        description="JSON path to confidence in the evaluator response",
+    )
+    evaluator_deltas_path: str = Field(
+        default="deltas",
+        validation_alias="EVALUATOR_DELTAS_PATH",
+        description="JSON path to per-axis deltas in the evaluator response",
+    )
+    evaluator_delta_scale: float = Field(
+        default=1.0,
+        validation_alias="EVALUATOR_DELTA_SCALE",
+        description="Multiplier applied to mapped evaluator deltas",
+    )
+    evaluator_axis_map: dict[str, str] = Field(
+        default_factory=_default_evaluator_axis_map,
+        validation_alias="EVALUATOR_AXIS_MAP",
+        description=(
+            "JSON object mapping provider axis names to internal axes "
+            "(joy, anger, sadness, fear, interest, trust)"
+        ),
     )
 
     database_url: str = Field(
@@ -99,6 +160,15 @@ class Settings(BaseSettings):
             "openai_base_url": self.openai_base_url,
             "openai_model": self.openai_model,
             "openai_api_key": mask_secret(self.openai_api_key),
+            "evaluator_enabled": self.evaluator_enabled,
+            "evaluator_provider_kind": self.evaluator_provider_kind,
+            "evaluator_url": self.evaluator_url,
+            "evaluator_timeout_sec": self.evaluator_timeout_sec,
+            "evaluator_api_key": mask_secret(self.evaluator_api_key),
+            "evaluator_confidence_path": self.evaluator_confidence_path,
+            "evaluator_deltas_path": self.evaluator_deltas_path,
+            "evaluator_delta_scale": self.evaluator_delta_scale,
+            "evaluator_axis_map": dict(self.evaluator_axis_map),
             "database_url": self.database_url,
             "cors_origins": list(self.cors_origins),
         }

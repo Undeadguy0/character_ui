@@ -43,10 +43,17 @@
 
 5. ~~**Поведение при сбое оценщика (ТЗ §3).**~~ **Решено (2026-12-09, clarify feature 002): вариант A** — при сбое/таймауте/невалид ответа оценщика настроение не меняется, запись в журнал эмоций не создаётся, диалог продолжается, а пользователю показывается видимое неблокирующее уведомление о том, что эмоциональная оценка недоступна. Запасное правило (вариант B) не применяем.
 
-6. **Подавление противоположных эмоций (ТЗ §3).** ТЗ: “Опционально: противоположные эмоции гасят друг друга с коэффициентом α ≈ 0.3.” Нужно решить: включать ли в MVP/feature 002, значение `α` по умолчанию, и какие пары считать противоположными (в ТЗ пары явно не перечислены).
+6. ~~**Подавление противоположных эмоций (ТЗ §3).**~~ **Решено (2026-12-09): включено в Feature 002 MVP; α = 0.3; пары только `joy ↔ sadness` и `anger ↔ fear`.** Оси `interest` и `trust` без opposite suppression. Это **перекрывает** устаревшее Assumption в `specs/002-emotion-model/spec.md` (suppression не включено): при расхождении приоритет у `DECISIONS.md`; `spec.md` не править в рамках этой записи.
+   - **Почему**: пользователь выбрал enable с α=0.3 и парами joy↔sadness, anger↔fear; DECISIONS перекрывает устаревшие Assumptions в spec.
+   - **Затрагивает**: `backend/app/emotions/types.py`, `backend/app/emotions/formulas.py`, `backend/app/models/character.py`, character bootstrap / `main.py`, formula tests, `specs/002-emotion-model/spec.md` (Assumptions superseded).
 
-7. **Значения по умолчанию `γ`, `B_i`, `s_i` и `h_i` (ТЗ §2/§3).** **Частично решено (2026-12-09, clarify feature 002): единица `h_i` — часы (hours), хранение в часах.** Ориентиры полураспада: joy/anger/sadness/fear ≈ 2–4 ч, interest ≈ 6 ч, trust ≈ 24–48 ч (доверие остывает медленно, согласуется с ТЗ «доверие растёт медленно»).
-   Остаётся решить точные дефолты: `γ` (≥ 1), `B_i` (0..1), `s_i` (≥ 0) по каждой из 6 осей, и точные `h_i` внутри указанных диапазонов. Влияет на сидинг `CharacterProfile`/`MoodState` и тесты формул/затухания.
+7. ~~**Значения по умолчанию `γ`, `B_i`, `s_i` и `h_i` (ТЗ §2/§3).**~~ **Решено (2026-12-09).** Единица `h_i` — часы (уже решено ранее). Точные дефолты:
+   - **γ = 1**
+   - **B_i (baseline) = 0.5** для всех шести осей: joy, anger, sadness, fear, interest, trust
+   - **s_i (sensitivity) = 1.0** для всех шести осей
+   - **h_i (half-life, hours)**: joy = 3, anger = 3, sadness = 3, fear = 3, interest = 6, trust = 36
+   - **Почему**: рекомендованные дефолты в диапазонах ТЗ (короткие эмоции 2–4 ч → 3; interest ~6 ч; trust 24–48 ч → 36 как середина диапазона).
+   - **Затрагивает**: `backend/app/emotions/types.py`, `backend/app/emotions/formulas.py`, `backend/app/models/character.py`, character bootstrap / `main.py`, formula tests, `specs/002-emotion-model/spec.md` (Assumptions superseded).
 
 8. ~~**`source_type` журнала эмоций (ТЗ §3 vs `STRUCTURE.md`).**~~ **Решено (2026-12-09, clarify feature 002): вариант C** — канонический набор `source_type`: `user_message`, `character_message`, `life_event`, `news_reaction`, плюс `system` для несвязанных с репликами системных причин. Совпадает с входными source оценщика (`EvaluationInput.source`) и покрывает будущие истории/новости без миграции. Отклонение от `STRUCTURE.md` (`message|story|news|system`): при обновлении STRUCTURE заменить на этот набор; маппинг: story→`life_event`, news→`news_reaction`, message→`user_message`/`character_message`.
 
