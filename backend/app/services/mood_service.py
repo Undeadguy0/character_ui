@@ -233,6 +233,26 @@ class MoodService:
             now or datetime.now(UTC),
         )
 
+    async def list_journal(
+        self,
+        character_id: str = DEFAULT_CHARACTER_ID,
+        *,
+        limit: int = 50,
+    ) -> list[EmotionLog]:
+        """Return journal rows newest-first (``created_at`` desc, ``id`` tie-break).
+
+        ``limit`` is applied in the SQL query. Callers (API) enforce allowed
+        bounds; this helper does not re-validate.
+        """
+        stmt = (
+            select(EmotionLog)
+            .where(EmotionLog.character_id == character_id)
+            .order_by(EmotionLog.created_at.desc(), EmotionLog.id.desc())
+            .limit(limit)
+        )
+        result = await self._session.scalars(stmt)
+        return list(result.all())
+
     async def _require_profile(self, character_id: str) -> CharacterProfile:
         profile = await self._session.get(CharacterProfile, character_id)
         if profile is None:

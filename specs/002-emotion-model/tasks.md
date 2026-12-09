@@ -152,14 +152,14 @@ Web application: backend at `backend/app/`, tests at `backend/tests/`, frontend 
 
 ### Tests for User Story 3
 
-- [ ] T041 [P] [US3] Extend `backend/tests/unit/test_emotion_engine.py` (or add `backend/tests/unit/test_emotion_journal.py`) asserting one log record per changed axis with `source_type=user_message`, `message_id`, `confidence`, `evaluator_provider`, and `reason` populated.
-- [ ] T042 [P] [US3] Create `backend/tests/integration/test_mood_api.py`: `GET /api/mood` returns six bounded values; `GET /api/mood/journal` returns entries newest-first, honours `limit` (1..200, default 50), and rejects invalid `limit` with 400.
+- [X] T041 [P] [US3] Extend `backend/tests/unit/test_emotion_engine.py` (or add `backend/tests/unit/test_emotion_journal.py`) asserting one log record per changed axis with `source_type=user_message`, `message_id`, `confidence`, `evaluator_provider`, and `reason` populated.
+- [X] T042 [P] [US3] Create `backend/tests/integration/test_mood_api.py`: `GET /api/mood` returns six bounded values; `GET /api/mood/journal` returns entries newest-first, honours `limit` (1..200, default 50), and rejects invalid `limit` with 400.
 
 ### Implementation for User Story 3
 
-- [ ] T043 [US3] Extend `backend/app/schemas/mood.py` with `EmotionLogEntry` and `MoodJournalResponse` per the contract (canonical `source_type` enum from DECISIONS #8).
-- [ ] T044 [US3] Add `GET /api/mood/journal` to `backend/app/api/mood.py`, ordered by `created_at` descending with `id` tie-breaker, applying `limit` from the query.
-- [ ] T045 [US3] Add a repository/query helper in `backend/app/services/mood_service.py` for listing journal entries with the newest-first ordering and limit.
+- [X] T043 [US3] Extend `backend/app/schemas/mood.py` with `EmotionLogEntry` and `MoodJournalResponse` per the contract (canonical `source_type` enum from DECISIONS #8).
+- [X] T044 [US3] Add `GET /api/mood/journal` to `backend/app/api/mood.py`, ordered by `created_at` descending with `id` tie-breaker, applying `limit` from the query.
+- [X] T045 [US3] Add a repository/query helper in `backend/app/services/mood_service.py` for listing journal entries with the newest-first ordering and limit.
 
 **Checkpoint**: US3 works — every mood change is explainable and inspectable.
 
