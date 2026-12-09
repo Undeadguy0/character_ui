@@ -48,10 +48,14 @@ function makeMessage(partial: Partial<Message> & Pick<Message, 'id' | 'role' | '
   }
 }
 
-/** Minimal EventSource stub that never auto-errors. */
-function createSilentEventSource(): EventSource {
+type ControllableEventSource = EventSource & {
+  emit: (type: string, data: string) => void
+}
+
+/** Minimal EventSource stub that never auto-errors; supports manual emit. */
+function createSilentEventSource(): ControllableEventSource {
   const listeners = new Map<string, Set<EventListener>>()
-  return {
+  const source = {
     close: vi.fn(),
     addEventListener: vi.fn((type: string, listener: EventListener) => {
       const set = listeners.get(type) ?? new Set()
@@ -60,6 +64,16 @@ function createSilentEventSource(): EventSource {
     }),
     removeEventListener: vi.fn(),
     dispatchEvent: vi.fn(() => true),
+    emit(type: string, data: string) {
+      const set = listeners.get(type)
+      if (!set) {
+        return
+      }
+      const event = { data } as MessageEvent<string>
+      for (const listener of set) {
+        listener(event as Event)
+      }
+    },
     onerror: null,
     onmessage: null,
     onopen: null,
@@ -69,7 +83,8 @@ function createSilentEventSource(): EventSource {
     CONNECTING: 0,
     OPEN: 1,
     CLOSED: 2,
-  } as unknown as EventSource
+  }
+  return source as unknown as ControllableEventSource
 }
 
 describe('useChatStream history', () => {
@@ -183,5 +198,94 @@ describe('useChatStream history', () => {
     expect(chat.messages.value[2]?.content).toBe('Новое сообщение')
     expect(openReplyStreamMock).toHaveBeenCalledWith('u-new')
     expect(chat.error.value).toBeNull()
+  })
+})
+
+describe('useChatStream evaluation_unavailable', () => {
+  let scope: ReturnType<typeof effectScope>
+  let stream: ControllableEventSource
+
+  beforeEach(() => {
+    listMessagesMock.mockReset()
+    sendMessageMock.mockReset()
+    openReplyStreamMock.mockReset()
+    retryReplyMock.mockReset()
+    stream = createSilentEventSource()
+    openReplyStreamMock.mockImplementation(() => stream)
+    scope = effectScope()
+  })
+
+  afterEach(() => {
+    scope.stop()
+  })
+
+  it('exposes server message as non-blocking notice without stopping stream', async () => {
+    listMessagesMock.mockResolvedValue({ messages: [] })
+    const user = makeMessage({
+      id: 'u-eval',
+      role: 'user',
+      content: 'Привет',
+      created_at: '2026-01-01T12:00:00.000Z',
+    })
+    sendMessageMock.mockResolvedValue({ message: user })
+
+    const chat = scope.run(() => useChatStream())!
+    await chat.loadHistory()
+    await chat.sendMessage('Привет')
+
+    expect(chat.noticeMessage.value).toBeNull()
+    expect(chat.isTyping.value).toBe(true)
+
+    const noticeText =
+      'Эмоциональная оценка сейчас недоступна. Ответ персонажа продолжается.'
+    stream.emit(
+      'evaluation_unavailable',
+      JSON.stringify({ message: noticeText, reason_code: 'timeout' }),
+    )
+
+    expect(chat.noticeMessage.value).toBe(noticeText)
+    expect(chat.error.value).toBeNull()
+    expect(chat.isTyping.value).toBe(true)
+    expect(stream.close).not.toHaveBeenCalled()
+
+    stream.emit(
+      'reply_started',
+      JSON.stringify({ message_id: 'u-eval', reply_message_id: 'c-eval' }),
+    )
+    stream.emit(
+      'reply_chunk',
+      JSON.stringify({
+        message_id: 'u-eval',
+        reply_message_id: 'c-eval',
+        delta: 'Здравствуй',
+      }),
+    )
+
+    expect(chat.noticeMessage.value).toBe(noticeText)
+    expect(chat.messages.value.some((m) => m.id === 'c-eval')).toBe(true)
+    expect(chat.isStreaming.value).toBe(true)
+  })
+
+  it('dismissNotice clears the banner text', async () => {
+    listMessagesMock.mockResolvedValue({ messages: [] })
+    const user = makeMessage({
+      id: 'u-dismiss',
+      role: 'user',
+      content: 'Тест',
+      created_at: '2026-01-01T12:00:00.000Z',
+    })
+    sendMessageMock.mockResolvedValue({ message: user })
+
+    const chat = scope.run(() => useChatStream())!
+    await chat.sendMessage('Тест')
+
+    stream.emit(
+      'evaluation_unavailable',
+      JSON.stringify({ message: 'Оценка недоступна' }),
+    )
+    expect(chat.noticeMessage.value).toBe('Оценка недоступна')
+
+    chat.dismissNotice()
+    expect(chat.noticeMessage.value).toBeNull()
   })
 })

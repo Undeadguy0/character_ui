@@ -109,15 +109,15 @@ Web application: backend at `backend/app/`, tests at `backend/tests/`, frontend 
 
 ### Tests for User Story 4
 
-- [ ] T030 [P] [US4] Create `backend/tests/integration/test_evaluator_failure.py`: evaluator raises, times out, and returns malformed JSON — in each case the reply completes, mood is unchanged (apart from decay already due), and no mood-change journal row exists.
-- [ ] T031 [P] [US4] Add a test in `backend/tests/integration/test_evaluator_failure.py` asserting the failure notice event is emitted exactly once per message and does not abort the SSE stream.
+- [X] T030 [P] [US4] Create `backend/tests/integration/test_evaluator_failure.py`: evaluator raises, times out, and returns malformed JSON — in each case the reply completes, mood is unchanged (apart from decay already due), and no mood-change journal row exists.
+- [X] T031 [P] [US4] Add a test in `backend/tests/integration/test_evaluator_failure.py` asserting the failure notice event is emitted exactly once per message and does not abort the SSE stream.
 
 ### Implementation for User Story 4
 
-- [ ] T032 [US4] Extend `backend/app/schemas/chat.py` with an informational SSE payload (for example `evaluation_unavailable` with a user-safe Russian message) and add its formatter in `backend/app/utils/sse.py`.
-- [ ] T033 [US4] Modify `backend/app/services/chat_service.py` to emit the informational event when the safe evaluator wrapper reports failure, before or alongside the reply stream, without failing the reply.
-- [ ] T034 [US4] Modify `frontend/src/composables/useChatStream.ts` to recognize the informational event and expose a non-blocking notice state, and render it in a dismissible inline banner (reuse `frontend/src/components/common/ErrorBanner.vue` or add `frontend/src/components/common/InfoBanner.vue`).
-- [ ] T035 [US4] Ensure the failure path writes no `EmotionLog` row and leaves `MoodState` values untouched; add a `backend/tests/unit/test_evaluator_failure_policy.py` covering the safe wrapper's neutral result.
+- [X] T032 [US4] Extend `backend/app/schemas/chat.py` with an informational SSE payload (for example `evaluation_unavailable` with a user-safe Russian message) and add its formatter in `backend/app/utils/sse.py`.
+- [X] T033 [US4] Modify `backend/app/services/chat_service.py` to emit the informational event when the safe evaluator wrapper reports failure, before or alongside the reply stream, without failing the reply.
+- [X] T034 [US4] Modify `frontend/src/composables/useChatStream.ts` to recognize the informational event and expose a non-blocking notice state, and render it in a dismissible inline banner (reuse `frontend/src/components/common/ErrorBanner.vue` or add `frontend/src/components/common/InfoBanner.vue`).
+- [X] T035 [US4] Ensure the failure path writes no `EmotionLog` row and leaves `MoodState` values untouched; add a `backend/tests/unit/test_evaluator_failure_policy.py` covering the safe wrapper's neutral result.
 
 **Checkpoint**: US1 and US4 both work; evaluator outages are invisible to the conversation.
 

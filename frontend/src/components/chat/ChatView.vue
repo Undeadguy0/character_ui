@@ -4,6 +4,7 @@ import { onMounted } from 'vue'
 import ChatInput from '@/components/chat/ChatInput.vue'
 import MessageList from '@/components/chat/MessageList.vue'
 import ErrorBanner from '@/components/common/ErrorBanner.vue'
+import InfoBanner from '@/components/common/InfoBanner.vue'
 import { useChatStream } from '@/composables/useChatStream'
 
 const CHARACTER_NAME = 'Мира'
@@ -13,6 +14,8 @@ const {
   isTyping,
   isBusy,
   errorMessage,
+  noticeMessage,
+  dismissNotice,
   loadHistory,
   sendMessage,
   retryLastFailed,
@@ -55,6 +58,10 @@ function onRetry(): void {
       :is-typing="isTyping"
       :character-name="CHARACTER_NAME"
     />
+
+    <div v-if="noticeMessage" class="chat-view__notice">
+      <InfoBanner :message="noticeMessage" @dismiss="dismissNotice" />
+    </div>
 
     <div v-if="errorMessage" class="chat-view__error">
       <ErrorBanner :message="errorMessage" @retry="onRetry" />
@@ -117,6 +124,7 @@ function onRetry(): void {
   background: var(--color-online);
 }
 
+.chat-view__notice,
 .chat-view__error {
   flex: none;
   padding: 0 var(--space-chat-gutter) var(--space-sm);

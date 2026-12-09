@@ -24,6 +24,12 @@ const EMPTY_MESSAGE_ERROR = 'Введите непустое сообщение.
 const DISCONNECT_ERROR = 'Соединение прервано. Попробуйте ещё раз.'
 const DISCONNECT_CODE = 'stream_disconnected'
 
+/** SSE ``evaluation_unavailable`` payload (non-blocking; chat continues). */
+interface EvaluationUnavailablePayload {
+  message: string
+  reason_code?: string | null
+}
+
 export interface UseChatStreamReturn {
   messages: Ref<Message[]>
   isTyping: Ref<boolean>
@@ -35,6 +41,13 @@ export interface UseChatStreamReturn {
   error: Ref<string | null>
   /** Alias of `error` for ChatView / ErrorBanner wiring. */
   errorMessage: ComputedRef<string | null>
+  /**
+   * Non-blocking informational notice from ``evaluation_unavailable`` SSE.
+   * Server Russian ``message`` is shown as-is; null when dismissed / idle.
+   */
+  noticeMessage: Ref<string | null>
+  /** Clear the evaluation-unavailable notice banner. */
+  dismissNotice: () => void
   loadHistory: () => Promise<void>
   sendMessage: (text: string) => Promise<void>
   /** Retry a failed reply for the given user message id (no new user message). */
@@ -68,10 +81,15 @@ export function useChatStream(): UseChatStreamReturn {
   const isStreaming = ref(false)
   const error = ref<string | null>(null)
   const errorMessage = computed(() => error.value)
+  const noticeMessage = ref<string | null>(null)
 
   const isBusy = computed(
     () => isSending.value || isTyping.value || isStreaming.value,
   )
+
+  function dismissNotice(): void {
+    noticeMessage.value = null
+  }
 
   let activeStream: EventSource | null = null
   /** Character reply message id for the active stream (from reply_started). */
@@ -310,6 +328,14 @@ export function useChatStream(): UseChatStreamReturn {
     resetInFlightFlags()
   }
 
+  /** Informational only: does not stop streaming or set reply error. */
+  function handleEvaluationUnavailable(payload: EvaluationUnavailablePayload): void {
+    if (typeof payload.message !== 'string' || !payload.message.trim()) {
+      return
+    }
+    noticeMessage.value = payload.message
+  }
+
   function handleStreamDisconnect(): void {
     if (!activeStream) {
       return
@@ -375,6 +401,14 @@ export function useChatStream(): UseChatStreamReturn {
         return
       }
       handleReplyFailed(payload)
+    }) as EventListener)
+
+    stream.addEventListener('evaluation_unavailable', ((event: MessageEvent<string>) => {
+      const payload = parseJsonData<EvaluationUnavailablePayload>(event.data)
+      if (!payload || typeof payload.message !== 'string') {
+        return
+      }
+      handleEvaluationUnavailable(payload)
     }) as EventListener)
 
     stream.onerror = () => {
@@ -485,6 +519,8 @@ export function useChatStream(): UseChatStreamReturn {
     isBusy,
     error,
     errorMessage,
+    noticeMessage,
+    dismissNotice,
     loadHistory,
     sendMessage,
     retry,

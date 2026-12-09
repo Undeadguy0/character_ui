@@ -120,3 +120,19 @@ class ReplyFailedEvent(BaseModel):
     message_id: str
     reply_message_id: str
     error: ErrorObject
+
+
+class EvaluationUnavailableEvent(BaseModel):
+    """SSE ``evaluation_unavailable`` informational payload (DECISIONS #5).
+
+    Non-blocking notice when emotional assessment failed; chat reply continues.
+    ``message`` is user-facing Russian text only (no secrets / provider errors).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    message: str
+    reason_code: str | None = Field(
+        default=None,
+        description="Optional machine token (e.g. timeout, http_error).",
+    )

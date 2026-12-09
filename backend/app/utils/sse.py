@@ -80,3 +80,22 @@ def reply_failed(
             },
         },
     )
+
+
+def evaluation_unavailable(
+    *,
+    message: str,
+    reason_code: str | None = None,
+) -> str:
+    """SSE informational event when emotional assessment is unavailable.
+
+    Does not abort the reply stream. ``message`` must be user-safe Russian
+    text with no secrets or raw provider errors (DECISIONS #5 / FR-011).
+    """
+    return format_sse_event(
+        "evaluation_unavailable",
+        {
+            "message": message,
+            "reason_code": reason_code,
+        },
+    )

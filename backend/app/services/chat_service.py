@@ -24,6 +24,7 @@ from app.utils import sse
 
 REPLY_GENERATION_FAILED_CODE = "reply_generation_failed"
 REPLY_GENERATION_FAILED_MESSAGE = "Не удалось получить ответ. Попробуйте ещё раз."
+ASSESSMENT_UNAVAILABLE_MESSAGE = "Эмоциональная оценка недоступна."
 
 
 class ChatServiceError(Exception):
@@ -207,6 +208,13 @@ class ChatService:
                 message_id=user_message.id,
                 reply_message_id=reply.id,
             )
+
+            if self.assessment_unavailable:
+                reason = self.assessment_unavailable_reason
+                yield sse.evaluation_unavailable(
+                    message=ASSESSMENT_UNAVAILABLE_MESSAGE,
+                    reason_code=str(reason) if reason is not None else None,
+                )
 
             parts: list[str] = []
             try:
