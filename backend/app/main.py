@@ -11,12 +11,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api import chat
 from app.config import get_settings
 from app.db import init_db
+from app.services.character_bootstrap import ensure_default_character
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize database tables on startup."""
+    """Initialize database tables and seed the default character on startup."""
     await init_db()
+    await ensure_default_character()
     yield
 
 

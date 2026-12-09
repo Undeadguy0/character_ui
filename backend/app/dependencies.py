@@ -1,8 +1,13 @@
-"""FastAPI dependency injection hooks for settings, DB, and LLM client."""
+"""FastAPI dependency injection hooks for settings, DB, LLM, and mood.
+
+Emotion engine note: ``apply_evaluation`` in ``app.emotions.engine`` is a pure
+function with no request state. Services should import it directly; a thin
+``get_apply_evaluation`` provider exists only for call sites that prefer Deps.
+"""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Annotated
 
 from fastapi import Depends
@@ -10,17 +15,35 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
 from app.db import async_session_factory
+from app.emotions.engine import MoodApplyResult, ProfileTraits, apply_evaluation
+from app.emotions.types import EmotionVector
+from app.evaluator.base import EvaluationResult
+from app.evaluator.factory import build_evaluator
+from app.evaluator.fallback import SafeEmotionEvaluator, wrap_evaluator
 from app.llm.client import LLMClient
 from app.services.chat_service import ChatService
+from app.services.mood_service import MoodService
+
+ApplyEvaluationFn = Callable[
+    [ProfileTraits, EmotionVector, EvaluationResult],
+    MoodApplyResult,
+]
 
 __all__ = [
+    "ApplyEvaluationDep",
+    "ApplyEvaluationFn",
     "ChatServiceDep",
     "DbSession",
     "LLMClientDep",
+    "MoodServiceDep",
+    "SafeEvaluatorDep",
     "SettingsDep",
+    "get_apply_evaluation",
     "get_chat_service",
     "get_db",
     "get_llm_client",
+    "get_mood_service",
+    "get_safe_evaluator",
     "get_settings",
 ]
 
@@ -46,7 +69,30 @@ def get_chat_service(
     return ChatService(session=session, llm_client=llm_client)
 
 
+def get_safe_evaluator(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> SafeEmotionEvaluator:
+    """Build the Settings-configured evaluator wrapped for chat failure signals."""
+    inner = build_evaluator(settings)
+    return wrap_evaluator(inner, timeout_sec=settings.evaluator_timeout_sec)
+
+
+def get_mood_service(
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> MoodService:
+    """Build a mood service bound to the request DB session."""
+    return MoodService(session=session)
+
+
+def get_apply_evaluation() -> ApplyEvaluationFn:
+    """Return the pure emotion-engine apply function (no request state)."""
+    return apply_evaluation
+
+
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 LLMClientDep = Annotated[LLMClient, Depends(get_llm_client)]
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
+SafeEvaluatorDep = Annotated[SafeEmotionEvaluator, Depends(get_safe_evaluator)]
+MoodServiceDep = Annotated[MoodService, Depends(get_mood_service)]
+ApplyEvaluationDep = Annotated[ApplyEvaluationFn, Depends(get_apply_evaluation)]
