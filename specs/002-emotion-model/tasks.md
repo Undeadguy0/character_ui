@@ -131,14 +131,14 @@ Web application: backend at `backend/app/`, tests at `backend/tests/`, frontend 
 
 ### Tests for User Story 2
 
-- [ ] T036 [P] [US2] Create `backend/tests/integration/test_mood_persistence.py`: a saved mood is loaded after a new session/session factory, and decay matches `B + (E0 - B) * e^(-ln2/h * Δt)` within rounding tolerance.
-- [ ] T037 [P] [US2] Add to `backend/tests/integration/test_mood_persistence.py` a test asserting that reading mood repeatedly at the same instant does not drift values, and that a very long elapsed time leaves values near baseline within `[0, 1]`.
+- [X] T036 [P] [US2] Create `backend/tests/integration/test_mood_persistence.py`: a saved mood is loaded after a new session/session factory, and decay matches `B + (E0 - B) * e^(-ln2/h * Δt)` within rounding tolerance.
+- [X] T037 [P] [US2] Add to `backend/tests/integration/test_mood_persistence.py` a test asserting that reading mood repeatedly at the same instant does not drift values, and that a very long elapsed time leaves values near baseline within `[0, 1]`.
 
 ### Implementation for User Story 2
 
-- [ ] T038 [US2] Create `backend/app/api/mood.py` with `GET /api/mood` returning the decayed current mood per `contracts/mood-api.yaml` (`character_id`, six values, `updated_at`), using `MoodService.read_state()`.
-- [ ] T039 [US2] Create `backend/app/schemas/mood.py` with `MoodValues` (six floats constrained 0..1), `MoodState`, and `MoodStateResponse` matching the contract.
-- [ ] T040 [US2] Register the mood router in `backend/app/main.py` (`include_router`) so `GET /api/mood` is reachable.
+- [X] T038 [US2] Create `backend/app/api/mood.py` with `GET /api/mood` returning the decayed current mood per `contracts/mood-api.yaml` (`character_id`, six values, `updated_at`), using `MoodService.read_state()`.
+- [X] T039 [US2] Create `backend/app/schemas/mood.py` with `MoodValues` (six floats constrained 0..1), `MoodState`, and `MoodStateResponse` matching the contract.
+- [X] T040 [US2] Register the mood router in `backend/app/main.py` (`include_router`) so `GET /api/mood` is reachable.
 
 **Checkpoint**: US2 works — mood is durable and settles over time.
 
