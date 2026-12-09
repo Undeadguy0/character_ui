@@ -40,7 +40,7 @@ cach_factories_testcase/
 │       │   ├── story.py             # StoryEvent: таймлайн, is_fiction=true, участники,
 │       │   │                        #   mood_effect, contradiction_note
 │       │   ├── emotion_log.py       # EmotionLog: axis, delta_applied, reason, source_type
-│       │   │                        #   (message|story|news|system), confidence, created_at
+│       │   │                        #   (user_message|character_message|life_event|news_reaction|system), confidence, created_at
 │       │   ├── style.py             # StyleProfile: initiative/length/formality/humor/topics,
 │       │   │                        #   коридоры min/max, аудит изменений
 │       │   ├── news.py              # NewsCache: source, url, title, summary,
@@ -70,8 +70,8 @@ cach_factories_testcase/
 │       │   └── settings.py          # GET/PUT настройки; POST /settings/evaluator/test
 │       │
 │       ├── services/                # бизнес-логика / оркестрация
-│       │   ├── chat_service.py      # persist user msg -> decay mood -> build prompt ->
-│       │   │                        #   stream LLM -> persist answer -> evaluate mood ->
+│       │   ├── chat_service.py      # persist user msg -> decay mood -> evaluate mood ->
+│       │   │                        #   build prompt -> stream LLM -> persist answer ->
 │       │   │                        #   extract memory / maybe update style
 │       │   ├── prompt_builder.py    # сборка промпта: 3 слоя отдельными блоками
 │       │   ├── memory_service.py    # извлечение фактов после обмена, дедупликация, выбор релевантных

@@ -169,12 +169,12 @@ Web application: backend at `backend/app/`, tests at `backend/tests/`, frontend 
 
 **Purpose**: Documentation, quality gates, and failure-path hardening across all stories.
 
-- [ ] T046 [P] Document the emotion model in `README.md`: three data layers, the ТЗ §3 formulas, `c0=0.5`, half-life in hours, journal fields, and how mood influences the prompt.
-- [ ] T047 [P] Update `STRUCTURE.md` notes where Feature 002 now deviates: evaluate-before-reply ordering and the canonical `source_type` set (`user_message`, `character_message`, `life_event`, `news_reaction`, `system`).
-- [ ] T048 [P] Add a regression test that Feature 001 tests still pass unchanged: run `backend/tests/integration/test_chat_persist_before_llm.py` and `backend/tests/integration/test_chat_sse.py`.
-- [ ] T049 Run the full quality gate from `backend/`: `uv run pytest`, `uv run ruff check .`, `uv run ruff format .`, `uv run mypy app`; fix all findings.
-- [ ] T050 Execute `specs/002-emotion-model/quickstart.md` scenarios 1–5 manually against a running backend and record the outcome in `DECISIONS.md` (as done for Feature 001).
-- [ ] T051 [P] Ensure no secrets reach logs: audit `backend/app/evaluator/`, `backend/app/services/chat_service.py`, and `backend/app/config.py` for raw key usage and confirm `mask_secret` covers evaluator credentials in error paths.
+- [X] T046 [P] Document the emotion model in `README.md`: three data layers, the ТЗ §3 formulas, `c0=0.5`, half-life in hours, journal fields, and how mood influences the prompt.
+- [X] T047 [P] Update `STRUCTURE.md` notes where Feature 002 now deviates: evaluate-before-reply ordering and the canonical `source_type` set (`user_message`, `character_message`, `life_event`, `news_reaction`, `system`).
+- [X] T048 [P] Add a regression test that Feature 001 tests still pass unchanged: run `backend/tests/integration/test_chat_persist_before_llm.py` and `backend/tests/integration/test_chat_sse.py`.
+- [X] T049 Run the full quality gate from `backend/`: `uv run pytest`, `uv run ruff check .`, `uv run ruff format .`, `uv run mypy app`; fix all findings.
+- [X] T050 Execute `specs/002-emotion-model/quickstart.md` scenarios 1–5 manually against a running backend and record the outcome in `DECISIONS.md` (as done for Feature 001).
+- [X] T051 [P] Ensure no secrets reach logs: audit `backend/app/evaluator/`, `backend/app/services/chat_service.py`, and `backend/app/config.py` for raw key usage and confirm `mask_secret` covers evaluator credentials in error paths.
 
 ---
 
