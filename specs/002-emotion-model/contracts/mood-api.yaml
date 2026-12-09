@@ -1,0 +1,190 @@
+openapi: 3.1.0
+info:
+  title: Character Emotion Model API
+  version: 0.1.0
+  description: |
+    Read-only mood contract for Feature 002. Exposes current character mood
+    state and mood change journal. Mood is updated by the chat flow when user
+    messages are evaluated; this contract does not mutate mood.
+servers:
+  - url: http://localhost:8000
+    description: Local development
+
+paths:
+  /api/mood:
+    get:
+      summary: Get current character mood
+      operationId: getMood
+      description: |
+        Returns the current mood state for the default character. Before
+        returning, the server applies time-based settling toward baseline so
+        the values reflect the current moment. No background ticks are used.
+      responses:
+        '200':
+          description: Current mood state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoodStateResponse'
+        '500':
+          description: Mood state unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/mood/journal:
+    get:
+      summary: List mood change journal entries
+      operationId: listMoodJournal
+      description: |
+        Returns mood change journal entries in reverse chronological order
+        (newest first), as decided in DECISIONS.md #9. Each entry represents
+        one changed emotion axis.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+          description: Maximum number of entries to return.
+      responses:
+        '200':
+          description: Journal entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MoodJournalResponse'
+        '400':
+          description: Invalid query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    MoodAxis:
+      type: string
+      enum: [joy, anger, sadness, fear, interest, trust]
+
+    MoodValues:
+      type: object
+      required: [joy, anger, sadness, fear, interest, trust]
+      properties:
+        joy:
+          type: number
+          minimum: 0
+          maximum: 1
+        anger:
+          type: number
+          minimum: 0
+          maximum: 1
+        sadness:
+          type: number
+          minimum: 0
+          maximum: 1
+        fear:
+          type: number
+          minimum: 0
+          maximum: 1
+        interest:
+          type: number
+          minimum: 0
+          maximum: 1
+        trust:
+          type: number
+          minimum: 0
+          maximum: 1
+
+    MoodState:
+      type: object
+      required: [character_id, values, updated_at]
+      properties:
+        character_id:
+          type: string
+        values:
+          $ref: '#/components/schemas/MoodValues'
+        updated_at:
+          type: string
+          format: date-time
+          description: Time of last decay/update application.
+
+    MoodStateResponse:
+      type: object
+      required: [mood]
+      properties:
+        mood:
+          $ref: '#/components/schemas/MoodState'
+
+    EmotionLogEntry:
+      type: object
+      required:
+        - id
+        - character_id
+        - axis
+        - delta_applied
+        - confidence
+        - reason
+        - source_type
+        - created_at
+      properties:
+        id:
+          type: string
+        character_id:
+          type: string
+        message_id:
+          type: [string, 'null']
+          description: User message that caused the change, when applicable.
+        source_type:
+          type: string
+          enum: [user_message, character_message, life_event, news_reaction, system]
+          description: |
+            Canonical change-cause set (DECISIONS.md #8). Feature 002 emits
+            user_message; others are reserved for later features.
+        axis:
+          $ref: '#/components/schemas/MoodAxis'
+        delta_applied:
+          type: number
+          description: Actual applied change (after weighting/sensitivity/saturation).
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        reason:
+          type: string
+          description: Human-readable cause of the change.
+        evaluator_provider:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    MoodJournalResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/EmotionLogEntry'
+
+    ErrorObject:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+          description: User-safe Russian message.
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorObject'
