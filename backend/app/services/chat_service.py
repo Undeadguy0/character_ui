@@ -3,16 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.evaluator.base import EvaluationInput
+from app.evaluator.fallback import EvaluatorFailureReason, SafeEmotionEvaluator
 from app.llm.prompts import build_stub_reply_messages
+from app.models.character import DEFAULT_CHARACTER_ID, CharacterProfile
 from app.models.message import DEFAULT_CONVERSATION_ID, MessageRole, MessageStatus
 from app.models.message import Message as MessageModel
 from app.schemas.chat import ErrorObject
 from app.schemas.chat import Message as MessageDTO
+from app.services.character_bootstrap import ensure_default_character
+from app.services.mood_service import MoodService, mood_vector_from_state
+from app.services.prompt_builder import build_reply_messages
 from app.utils import sse
 
 REPLY_GENERATION_FAILED_CODE = "reply_generation_failed"
@@ -68,9 +75,16 @@ class ChatService:
         *,
         session: AsyncSession,
         llm_client: SupportsStreamChat,
+        mood_service: MoodService | None = None,
+        safe_evaluator: SafeEmotionEvaluator | None = None,
     ) -> None:
         self._session = session
         self._llm_client = llm_client
+        self._mood_service = mood_service
+        self._safe_evaluator = safe_evaluator
+        # Set during reply streaming when the safe evaluator reports failure (US4).
+        self.assessment_unavailable: bool = False
+        self.assessment_unavailable_reason: EvaluatorFailureReason | None = None
 
     async def create_user_message(self, content: str) -> MessageDTO:
         """Store a completed user message before reply generation starts."""
@@ -183,14 +197,16 @@ class ChatService:
         reply: MessageModel,
     ) -> AsyncIterator[str]:
         """Stream SSE events for an acquired pending reply attempt."""
+        self.assessment_unavailable = False
+        self.assessment_unavailable_reason = None
         try:
+            # Decay / evaluate / persist mood before prompt assembly (FR-010).
+            prompt_messages = await self._prepare_reply_prompt(user_message)
+
             yield sse.reply_started(
                 message_id=user_message.id,
                 reply_message_id=reply.id,
             )
-
-            history = await self._history_for_prompt(user_message_id=user_message.id)
-            prompt_messages = build_stub_reply_messages(history, user_message.content)
 
             parts: list[str] = []
             try:
@@ -226,6 +242,59 @@ class ChatService:
             )
         finally:
             ChatService._in_flight_message_ids.discard(user_message.id)
+
+    async def _prepare_reply_prompt(
+        self,
+        user_message: MessageModel,
+    ) -> list[dict[str, str]]:
+        """Apply mood updates (when wired) and build the LLM prompt messages."""
+        history = await self._history_for_prompt(user_message_id=user_message.id)
+
+        mood_service = self._mood_service
+        safe_evaluator = self._safe_evaluator
+        if mood_service is None or safe_evaluator is None:
+            return build_stub_reply_messages(history, user_message.content)
+
+        now = datetime.now(UTC)
+        await ensure_default_character(self._session, now=now)
+        profile = await self._session.get(CharacterProfile, DEFAULT_CHARACTER_ID)
+        if profile is None:
+            return build_stub_reply_messages(history, user_message.content)
+
+        state = await mood_service.get_or_create_state(DEFAULT_CHARACTER_ID, now=now)
+        state = await mood_service.apply_decay(state, profile, now)
+        mood_vector = mood_vector_from_state(state)
+
+        already_applied = await mood_service.has_applied_evaluation(user_message.id)
+        if not already_applied:
+            outcome = await safe_evaluator.evaluate(
+                EvaluationInput(
+                    text=user_message.content,
+                    source="user_message",
+                    context=[item["content"] for item in history],
+                    mood_snapshot=mood_vector,
+                )
+            )
+            if outcome.failed:
+                self.assessment_unavailable = True
+                self.assessment_unavailable_reason = outcome.reason_code
+            else:
+                apply_result = await mood_service.record_evaluation(
+                    state=state,
+                    profile=profile,
+                    evaluation=outcome.result,
+                    message_id=user_message.id,
+                    reason=user_message.content,
+                    now=now,
+                )
+                mood_vector = apply_result.mood
+
+        return build_reply_messages(
+            history=history,
+            user_message=user_message.content,
+            persona=profile.system_prompt,
+            mood=mood_vector,
+        )
 
     async def _mark_reply_failed(self, reply: MessageModel) -> None:
         """Persist failed status; discard any partial buffered content."""

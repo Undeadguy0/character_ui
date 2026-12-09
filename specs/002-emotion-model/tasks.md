@@ -87,15 +87,15 @@ Web application: backend at `backend/app/`, tests at `backend/tests/`, frontend 
 
 ### Tests for User Story 1
 
-- [ ] T024 [P] [US1] Create `backend/tests/unit/test_prompt_builder.py` (or extend it if present): the assembled prompt contains three separate blocks — stable persona, current mood, conversation history — and the mood block reflects the supplied vector values.
-- [ ] T025 [P] [US1] Create `backend/tests/integration/test_mood_updates_chat.py`: with a fake evaluator returning high confidence and a positive `joy` delta, POST a message, stream the reply, then assert mood increased and stayed within `[0, 1]`.
+- [X] T024 [P] [US1] Create `backend/tests/unit/test_prompt_builder.py` (or extend it if present): the assembled prompt contains three separate blocks — stable persona, current mood, conversation history — and the mood block reflects the supplied vector values.
+- [X] T025 [P] [US1] Create `backend/tests/integration/test_mood_updates_chat.py`: with a fake evaluator returning high confidence and a positive `joy` delta, POST a message, stream the reply, then assert mood increased and stayed within `[0, 1]`.
 
 ### Implementation for User Story 1
 
-- [ ] T026 [US1] Create `backend/app/services/prompt_builder.py` as the canonical 3-layer prompt builder (stable traits, current mood, memory/history). Include a Russian-labelled mood block built from the six axis values. Keep `backend/app/llm/prompts.py` as a thin compatibility wrapper delegating to it so feature 001 imports keep working.
-- [ ] T027 [US1] Modify `backend/app/services/chat_service.py`: in `ChatService._stream_reply_events`, at the very start of the method and before loading history/building the prompt, (a) load profile and mood state, (b) apply decay, (c) check `MoodService.has_applied_evaluation(user_message.id)` and skip evaluation when true, (d) otherwise call the evaluator, apply `emotions.engine`, persist mood and journal rows, (e) expose an "assessment unavailable" signal when the evaluator failed. Keep the existing persist-before-generate and retry semantics untouched.
-- [ ] T028 [US1] Modify `ChatService._history_for_prompt`/prompt assembly in `backend/app/services/chat_service.py` to pass the current mood vector into `backend/app/services/prompt_builder.py` (`build_reply_messages`), so FR-010 holds for every reply.
-- [ ] T029 [US1] Add a unit test in `backend/tests/unit/test_chat_service_mood.py` asserting the order: user message persisted, then decay/evaluate, then prompt build, then LLM call; use a recording fake LLM client and a recording fake evaluator.
+- [X] T026 [US1] Create `backend/app/services/prompt_builder.py` as the canonical 3-layer prompt builder (stable traits, current mood, memory/history). Include a Russian-labelled mood block built from the six axis values. Keep `backend/app/llm/prompts.py` as a thin compatibility wrapper delegating to it so feature 001 imports keep working.
+- [X] T027 [US1] Modify `backend/app/services/chat_service.py`: in `ChatService._stream_reply_events`, at the very start of the method and before loading history/building the prompt, (a) load profile and mood state, (b) apply decay, (c) check `MoodService.has_applied_evaluation(user_message.id)` and skip evaluation when true, (d) otherwise call the evaluator, apply `emotions.engine`, persist mood and journal rows, (e) expose an "assessment unavailable" signal when the evaluator failed. Keep the existing persist-before-generate and retry semantics untouched.
+- [X] T028 [US1] Modify `ChatService._history_for_prompt`/prompt assembly in `backend/app/services/chat_service.py` to pass the current mood vector into `backend/app/services/prompt_builder.py` (`build_reply_messages`), so FR-010 holds for every reply.
+- [X] T029 [US1] Add a unit test in `backend/tests/unit/test_chat_service_mood.py` asserting the order: user message persisted, then decay/evaluate, then prompt build, then LLM call; use a recording fake LLM client and a recording fake evaluator.
 
 **Checkpoint**: US1 is functional — mood changes per message and reaches the reply prompt.
 

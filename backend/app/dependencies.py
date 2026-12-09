@@ -64,9 +64,16 @@ def get_llm_client(
 def get_chat_service(
     session: Annotated[AsyncSession, Depends(get_db)],
     llm_client: Annotated[LLMClient, Depends(get_llm_client)],
+    mood_service: Annotated[MoodService, Depends(get_mood_service)],
+    safe_evaluator: Annotated[SafeEmotionEvaluator, Depends(get_safe_evaluator)],
 ) -> ChatService:
-    """Build a chat service with the request DB session and LLM client."""
-    return ChatService(session=session, llm_client=llm_client)
+    """Build a chat service with DB, LLM, mood orchestration, and safe evaluator."""
+    return ChatService(
+        session=session,
+        llm_client=llm_client,
+        mood_service=mood_service,
+        safe_evaluator=safe_evaluator,
+    )
 
 
 def get_safe_evaluator(

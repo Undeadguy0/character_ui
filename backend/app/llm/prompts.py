@@ -1,4 +1,9 @@
-"""Prompt loading and message assembly for stub character replies."""
+"""Prompt loading and thin compatibility wrapper for reply message assembly.
+
+Canonical 3-layer assembly lives in ``app.services.prompt_builder``. This module
+keeps feature-001 imports working: ``load_character_system_prompt`` and
+``build_stub_reply_messages``.
+"""
 
 from __future__ import annotations
 
@@ -6,16 +11,12 @@ from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
 
+from app.services.prompt_builder import build_reply_messages
+
 # ``app/llm/prompts.py`` → ``app/prompts/character_system.txt``
 _CHARACTER_SYSTEM_PATH = (
     Path(__file__).resolve().parent.parent / "prompts" / "character_system.txt"
 )
-
-_DOMAIN_ROLE_TO_OPENAI: Mapping[str, str] = {
-    "user": "user",
-    "character": "assistant",
-    "assistant": "assistant",
-}
 
 
 @lru_cache(maxsize=1)
@@ -28,24 +29,14 @@ def build_stub_reply_messages(
     history: Sequence[Mapping[str, str]],
     user_message: str,
 ) -> list[dict[str, str]]:
-    """Build an OpenAI-style message list for stub reply generation.
+    """Build reply messages via the canonical prompt builder.
 
-    Assembles ``system`` (from ``character_system.txt``), prior conversation
-    turns from ``history``, and the new ``user_message``. Domain role
-    ``character`` is mapped to OpenAI ``assistant``.
-
-    ``history`` items must each provide ``role`` and ``content``. Roles may be
-    ``user``, ``character``, or ``assistant``. Do not include the current user
-    turn in ``history``; pass it via ``user_message``.
+    Uses the stub persona from ``character_system.txt`` and a neutral mood
+    (default baselines) so existing callers keep working without a mood vector.
     """
-    messages: list[dict[str, str]] = [
-        {"role": "system", "content": load_character_system_prompt()},
-    ]
-    for item in history:
-        role = item["role"]
-        mapped = _DOMAIN_ROLE_TO_OPENAI.get(role)
-        if mapped is None:
-            raise ValueError(f"Unsupported message role: {role!r}")
-        messages.append({"role": mapped, "content": item["content"]})
-    messages.append({"role": "user", "content": user_message})
-    return messages
+    return build_reply_messages(
+        history=history,
+        user_message=user_message,
+        persona=load_character_system_prompt(),
+        mood=None,
+    )
