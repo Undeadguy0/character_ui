@@ -8,9 +8,13 @@ from fastapi.responses import JSONResponse
 from app.dependencies import MoodServiceDep
 from app.models.character import DEFAULT_CHARACTER_ID
 from app.schemas.chat import ErrorObject, ErrorResponse
-from app.schemas.mood import EmotionLogEntry, MoodJournalResponse
+from app.schemas.mood import (
+    EmotionLogEntry,
+    MoodJournalResponse,
+    MoodStateResponse,
+    MoodValues,
+)
 from app.schemas.mood import MoodState as MoodStateSchema
-from app.schemas.mood import MoodStateResponse, MoodValues
 
 router = APIRouter(prefix="/api", tags=["mood"])
 
