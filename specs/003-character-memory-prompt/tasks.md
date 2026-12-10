@@ -100,15 +100,15 @@ description: "Task list for feature 003-character-memory-prompt"
 
 ### Tests for User Story 3
 
-- [ ] T025 [US3] Add integration tests for `GET /api/memory` list response and `DELETE /api/memory/{fact_id}` (200/204/404) in backend/tests/integration/test_memory_flow.py
-- [ ] T026 [US3] Add integration test confirming deleted fact is excluded from subsequent prompt context in backend/tests/integration/test_memory_flow.py
+- [X] T025 [US3] Add integration tests for `GET /api/memory` list response and `DELETE /api/memory/{fact_id}` (200/204/404) in backend/tests/integration/test_memory_flow.py
+- [X] T026 [US3] Add integration test confirming deleted fact is excluded from subsequent prompt context in backend/tests/integration/test_memory_flow.py
 
 ### Implementation for User Story 3
 
-- [ ] T027 [US3] Implement memory list/delete service methods in backend/app/services/memory_service.py (list active facts newest-first with limit; delete by id; return not-found signal)
-- [ ] T028 [US3] Implement memory API router in backend/app/api/memory.py for `GET /api/memory` (query `limit` default 100, min 1, max 200) and `DELETE /api/memory/{fact_id}` (204 on delete, 404 when missing) using schemas from backend/app/schemas/memory.py
-- [ ] T029 [US3] Register memory router in backend/app/main.py and wire any required dependency provider in backend/app/dependencies.py
-- [ ] T030 [US3] Ensure prompt selection excludes deleted/inactive facts in backend/app/services/memory_service.py and cover the contract fields in backend/app/schemas/memory.py
+- [X] T027 [US3] Implement memory list/delete service methods in backend/app/services/memory_service.py (list active facts newest-first with limit; delete by id; return not-found signal)
+- [X] T028 [US3] Implement memory API router in backend/app/api/memory.py for `GET /api/memory` (query `limit` default 100, min 1, max 200) and `DELETE /api/memory/{fact_id}` (204 on delete, 404 when missing) using schemas from backend/app/schemas/memory.py
+- [X] T029 [US3] Register memory router in backend/app/main.py and wire any required dependency provider in backend/app/dependencies.py
+- [X] T030 [US3] Ensure prompt selection excludes deleted/inactive facts in backend/app/services/memory_service.py and cover the contract fields in backend/app/schemas/memory.py
 
 **Checkpoint**: User Story 3 is independently functional - facts are reviewable and removable via API
 

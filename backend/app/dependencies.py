@@ -22,6 +22,7 @@ from app.evaluator.factory import build_evaluator
 from app.evaluator.fallback import SafeEmotionEvaluator, wrap_evaluator
 from app.llm.client import LLMClient
 from app.services.chat_service import ChatService
+from app.services.memory_service import MemoryService
 from app.services.mood_service import MoodService
 
 ApplyEvaluationFn = Callable[
@@ -35,6 +36,7 @@ __all__ = [
     "ChatServiceDep",
     "DbSession",
     "LLMClientDep",
+    "MemoryServiceDep",
     "MoodServiceDep",
     "SafeEvaluatorDep",
     "SettingsDep",
@@ -42,6 +44,7 @@ __all__ = [
     "get_chat_service",
     "get_db",
     "get_llm_client",
+    "get_memory_service",
     "get_mood_service",
     "get_safe_evaluator",
     "get_settings",
@@ -91,6 +94,11 @@ def get_mood_service(
     return MoodService(session=session)
 
 
+def get_memory_service() -> MemoryService:
+    """Build a memory service (stateless; DB session passed per call)."""
+    return MemoryService()
+
+
 def get_apply_evaluation() -> ApplyEvaluationFn:
     """Return the pure emotion-engine apply function (no request state)."""
     return apply_evaluation
@@ -102,4 +110,5 @@ LLMClientDep = Annotated[LLMClient, Depends(get_llm_client)]
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
 SafeEvaluatorDep = Annotated[SafeEmotionEvaluator, Depends(get_safe_evaluator)]
 MoodServiceDep = Annotated[MoodService, Depends(get_mood_service)]
+MemoryServiceDep = Annotated[MemoryService, Depends(get_memory_service)]
 ApplyEvaluationDep = Annotated[ApplyEvaluationFn, Depends(get_apply_evaluation)]

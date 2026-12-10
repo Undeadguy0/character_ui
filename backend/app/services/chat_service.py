@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any, Protocol, cast
+from typing import Any, Protocol
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -295,10 +295,7 @@ class ChatService:
                     user_message=user_message.content,
                     persona=persona,
                     mood=None,
-                    memory_facts=cast(
-                        "Sequence[Mapping[str, object] | str] | None",
-                        memory_context.facts,
-                    ),
+                    memory_facts=memory_context.facts,
                     memory_summary=memory_context.summary_text,
                 )
             )
@@ -351,10 +348,7 @@ class ChatService:
             user_message=user_message.content,
             persona=profile.system_prompt,
             mood=mood_vector,
-            memory_facts=cast(
-                "Sequence[Mapping[str, object] | str] | None",
-                memory_context.facts,
-            ),
+            memory_facts=memory_context.facts,
             memory_summary=memory_context.summary_text,
         )
 
@@ -437,10 +431,11 @@ class ChatService:
         try:
             bind = self._session.bind
             if bind is None:
-                logger.warning("Memory processing skipped: no session bind available")
+                logger.error("Memory processing skipped: request session has no bind")
                 return
+
             session_factory = async_sessionmaker(
-                bind,
+                bind=bind,
                 class_=AsyncSession,
                 expire_on_commit=False,
             )

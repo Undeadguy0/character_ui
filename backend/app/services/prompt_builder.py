@@ -55,7 +55,7 @@ def format_mood_block(mood: EmotionVector) -> str:
     return "\n".join(lines)
 
 
-def _coerce_memory_fact_line(fact: Mapping[str, object] | str | object) -> str:
+def _coerce_memory_fact_line(fact: object) -> str:
     """Render a single memory fact as a readable prompt line.
 
     Accepts a plain string, a mapping, or an object with common memory-fact
@@ -90,7 +90,7 @@ def _coerce_memory_fact_line(fact: Mapping[str, object] | str | object) -> str:
 
 def format_memory_block(
     *,
-    memory_facts: Sequence[Mapping[str, object] | str] | None = None,
+    memory_facts: Sequence[object] | None = None,
     memory_summary: str | None = None,
 ) -> str:
     """Format relevant memory facts and past-conversation summary as a block.
@@ -117,7 +117,7 @@ def format_memory_block(
     return "\n".join(lines)
 
 
-def format_stories_block(stories: Sequence[str] | str | None = None) -> str:
+def format_stories_block(stories: Sequence[object] | str | None = None) -> str:
     """Format the reserved stories slot (feature 004).
 
     Returns an explicit empty placeholder when no stories are provided.
@@ -131,7 +131,7 @@ def format_stories_block(stories: Sequence[str] | str | None = None) -> str:
             if text
             else _EMPTY_STORIES_BLOCK
         )
-    items = [item.strip() for item in stories if item.strip()]
+    items = [str(item).strip() for item in stories if str(item).strip()]
     if not items:
         return _EMPTY_STORIES_BLOCK
     lines = ["Сюжетные истории (слот, feature 004):"]
@@ -139,7 +139,7 @@ def format_stories_block(stories: Sequence[str] | str | None = None) -> str:
     return "\n".join(lines)
 
 
-def format_news_block(news: Sequence[str] | str | None = None) -> str:
+def format_news_block(news: Sequence[object] | str | None = None) -> str:
     """Format the reserved news slot (feature 005).
 
     Returns an explicit empty placeholder when no news items are provided.
@@ -149,7 +149,7 @@ def format_news_block(news: Sequence[str] | str | None = None) -> str:
     if isinstance(news, str):
         text = news.strip()
         return f"Новости (слот, feature 005):\n{text}" if text else _EMPTY_NEWS_BLOCK
-    items = [item.strip() for item in news if item.strip()]
+    items = [str(item).strip() for item in news if str(item).strip()]
     if not items:
         return _EMPTY_NEWS_BLOCK
     lines = ["Новости (слот, feature 005):"]
@@ -182,10 +182,10 @@ def build_reply_messages(
     user_message: str,
     persona: str,
     mood: EmotionVector | None = None,
-    memory_facts: Sequence[Mapping[str, object] | str] | None = None,
+    memory_facts: Sequence[object] | None = None,
     memory_summary: str | None = None,
-    stories: Sequence[str] | str | None = None,
-    news: Sequence[str] | str | None = None,
+    stories: Sequence[object] | str | None = None,
+    news: Sequence[object] | str | None = None,
     max_history_messages: int = DEFAULT_MAX_HISTORY_MESSAGES,
 ) -> list[dict[str, str]]:
     """Build an OpenAI-style message list with separated context blocks.

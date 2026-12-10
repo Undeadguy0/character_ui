@@ -412,3 +412,178 @@ async def test_memory_extraction_failure_does_not_block_reply_or_corrupt_memory(
     assert _as_utc(fact.created_at) == _as_utc(now)
     assert _as_utc(fact.updated_at) == _as_utc(now)
     assert _as_utc(fact.last_seen_at) == _as_utc(now)
+
+
+async def _seed_memory_fact(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    fact_id: str,
+    subject_type: MemorySubjectType = MemorySubjectType.USER,
+    subject_name: str = "Алексей",
+    fact_key: str = "favorite_color",
+    content: str = "Любимый цвет пользователя: синий",
+    importance: float = 0.9,
+    confidence: float | None = 0.95,
+    is_active: bool = True,
+    source_message_id: str | None = None,
+    created_at: datetime | None = None,
+    updated_at: datetime | None = None,
+    last_seen_at: datetime | None = None,
+) -> MemoryFact:
+    """Insert a memory fact row for API/prompt integration tests."""
+    now = datetime.now(UTC)
+    fact = MemoryFact(
+        id=fact_id,
+        character_id=DEFAULT_CHARACTER_ID,
+        conversation_id=DEFAULT_CONVERSATION_ID,
+        subject_type=subject_type,
+        subject_name=subject_name,
+        fact_key=fact_key,
+        content=content,
+        importance=importance,
+        confidence=confidence,
+        source_message_id=source_message_id,
+        is_active=is_active,
+        created_at=created_at or now,
+        updated_at=updated_at or now,
+        last_seen_at=last_seen_at or now,
+    )
+    async with session_factory() as session:
+        session.add(fact)
+        await session.commit()
+    return fact
+
+
+async def test_memory_api_list_and_delete_returns_contract_items_and_404(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """T025/US3: GET /api/memory lists active facts; DELETE handles 204/404."""
+    older = datetime.now(UTC) - timedelta(minutes=5)
+    newer = datetime.now(UTC)
+
+    await _seed_memory_fact(
+        session_factory,
+        fact_id="fact-t025-older",
+        subject_name="Алексей",
+        fact_key="city",
+        content="Пользователь живёт в Калининграде",
+        importance=0.7,
+        source_message_id="msg-t025-1",
+        created_at=older,
+        updated_at=older,
+        last_seen_at=older,
+    )
+    await _seed_memory_fact(
+        session_factory,
+        fact_id="fact-t025-newer",
+        subject_name="Мира",
+        fact_key="hobby",
+        content="Мира любит ночные прогулки у моря",
+        importance=0.8,
+        subject_type=MemorySubjectType.CHARACTER,
+        source_message_id=None,
+        created_at=newer,
+        updated_at=newer,
+        last_seen_at=newer,
+    )
+
+    list_response = await client.get("/api/memory?limit=50")
+    assert list_response.status_code == 200
+    payload = list_response.json()
+    assert set(payload.keys()) == {"items"}
+    assert isinstance(payload["items"], list)
+    assert len(payload["items"]) == 2
+
+    # Newest-first ordering by updated/last-seen time.
+    assert [item["id"] for item in payload["items"]] == [
+        "fact-t025-newer",
+        "fact-t025-older",
+    ]
+
+    newer_item = payload["items"][0]
+    assert newer_item["subject_type"] == "character"
+    assert newer_item["subject_name"] == "Мира"
+    assert newer_item["content"] == "Мира любит ночные прогулки у моря"
+    assert newer_item["importance"] == 0.8
+    assert newer_item["source_message_id"] is None
+    assert "created_at" in newer_item
+    assert "updated_at" in newer_item
+    assert "last_seen_at" in newer_item
+
+    older_item = payload["items"][1]
+    assert older_item["subject_type"] == "user"
+    assert older_item["subject_name"] == "Алексей"
+    assert older_item["content"] == "Пользователь живёт в Калининграде"
+    assert older_item["source_message_id"] == "msg-t025-1"
+
+    delete_response = await client.delete("/api/memory/fact-t025-newer")
+    assert delete_response.status_code == 204
+    assert delete_response.content == b""
+
+    after_delete_response = await client.get("/api/memory")
+    assert after_delete_response.status_code == 200
+    remaining_ids = [item["id"] for item in after_delete_response.json()["items"]]
+    assert remaining_ids == ["fact-t025-older"]
+
+    missing_delete_response = await client.delete("/api/memory/does-not-exist")
+    assert missing_delete_response.status_code == 404
+    missing_payload = missing_delete_response.json()
+    assert missing_payload["error"]["code"] == "memory_fact_not_found"
+    assert missing_payload["error"]["message"]
+
+
+async def test_deleted_memory_fact_is_excluded_from_subsequent_prompt_context(
+    client: AsyncClient,
+    fake_llm: FakeLLMClient,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """T026/US3: deleted fact must not appear in prompt context after deletion."""
+    # Prevent background extraction from adding noisy facts during this test.
+    _install_generate_chat(
+        fake_llm,
+        extraction_payload=make_fact_extraction_payload(facts=[]),
+        summary_payload=make_conversation_summary_payload(
+            summary_text="Краткая сводка."
+        ),
+    )
+
+    marker = "ЛЮБИТ_ФИОЛЕТОВЫЙ_ЧАЙ_T026"
+    await _seed_memory_fact(
+        session_factory,
+        fact_id="fact-t026-delete-me",
+        subject_name="Алексей",
+        fact_key="favorite_drink",
+        content=f"Пользователь {marker}",
+        importance=0.95,
+    )
+
+    fake_llm.chunks = ["Запомнил твой вкус."]
+    await _send_message_and_complete_reply(
+        client,
+        content="Напомни, какой напиток я люблю?",
+    )
+    await wait_for_background_tasks(timeout=2.0)
+
+    assert fake_llm.calls, "Expected LLM stream_chat call for first reply"
+    first_prompt_text = _all_prompt_text([fake_llm.calls[-1]])
+    assert marker in first_prompt_text
+
+    delete_response = await client.delete("/api/memory/fact-t026-delete-me")
+    assert delete_response.status_code == 204
+
+    list_after_delete = await client.get("/api/memory")
+    assert list_after_delete.status_code == 200
+    remaining_ids = [item["id"] for item in list_after_delete.json()["items"]]
+    assert "fact-t026-delete-me" not in remaining_ids
+
+    fake_llm.chunks = ["Я помню только то, что осталось в памяти."]
+    await _send_message_and_complete_reply(
+        client,
+        content="Что ты помнишь о моих вкусах?",
+    )
+    await wait_for_background_tasks(timeout=2.0)
+
+    assert len(fake_llm.calls) >= 2
+    second_prompt_text = _all_prompt_text([fake_llm.calls[-1]])
+    assert marker not in second_prompt_text
