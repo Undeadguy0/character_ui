@@ -234,3 +234,312 @@ def _format_messages_for_prompt(messages: Sequence[Mapping[str, Any]]) -> str:
             continue
         lines.append(f"[{role}] {content}")
     return "\n".join(lines) if lines else "(none)"
+
+
+STORY_GENERATION_SYSTEM_PROMPT = (
+    "You generate plausible fictional off-screen life events for a character "
+    "during a time gap between interactions.\n"
+    "Return STRICT JSON only. No markdown, no comments, no extra keys outside "
+    "the contract.\n"
+    "\n"
+    "Output contract (required):\n"
+    "{\n"
+    '  "events": [\n'
+    "    {\n"
+    '      "happened_at": "<ISO8601>",\n'
+    '      "title": "string",\n'
+    '      "content": "string",\n'
+    '      "participants": ["string"],\n'
+    '      "is_intimate": false,\n'
+    '      "mood_hint": "optional string"\n'
+    "    }\n"
+    "  ]\n"
+    "}\n"
+    "\n"
+    "Rules:\n"
+    "- Generate 0..N plausible fictional off-screen life events that happened "
+    "during the given gap window.\n"
+    "- Ground events in the character's stable traits/persona, existing timeline, "
+    "and known friends/relationships.\n"
+    "- Do not contradict known timeline facts or stable traits.\n"
+    "- If no meaningful event happened, return {\"events\": []}.\n"
+    "- Events must be fictional life events (not news reports, not real-world "
+    "headlines).\n"
+    "- Respect trust/interest guidance:\n"
+    "  - low trust: do not include intimate or deeply personal disclosure.\n"
+    "  - high trust: personal/intimate disclosure is allowed when plausible.\n"
+    "  - high interest: events may be more vivid or proactive in topic.\n"
+    "  - low interest: events should be mundane or low-key.\n"
+    "- Every happened_at must be an ISO 8601 timestamp that falls within the "
+    "provided gap window.\n"
+    "- participants must list named people involved (use known names when "
+    "applicable); use an empty list when nobody else is involved.\n"
+    "- Keep content concise, concrete, and in-character."
+)
+
+STORY_CONTRADICTION_CHECK_SYSTEM_PROMPT = (
+    "You check whether a candidate fictional life event is consistent with a "
+    "character's known timeline, traits, and relationships.\n"
+    "Return STRICT JSON only. No markdown, no comments, no extra keys outside "
+    "the contract.\n"
+    "\n"
+    "Output contract (required):\n"
+    "{\n"
+    '  "is_consistent": true,\n'
+    '  "contradiction": "string or empty",\n'
+    '  "needs_explanation": false,\n'
+    '  "explanation": "string or empty",\n'
+    '  "safe_to_store": true\n'
+    "}\n"
+    "\n"
+    "Rules:\n"
+    "- Compare the candidate event against known timeline, stable traits/persona, "
+    "and known friends/relationships.\n"
+    "- If there is no contradiction, set is_consistent=true, contradiction=\"\", "
+    "needs_explanation=false, explanation=\"\", safe_to_store=true.\n"
+    "- If a contradiction exists but there is an explicit in-story explanation "
+    "that makes it understandable, set is_consistent=false, needs_explanation=true, "
+    "and safe_to_store=true only when the explanation is present and clear; include "
+    "the explanation.\n"
+    "- If a contradiction exists without a clear explanation, or you are uncertain, "
+    "set safe_to_store=false.\n"
+    "- Do not invent new facts beyond evaluating the candidate.\n"
+    "- When uncertain, prefer safe_to_store=false."
+)
+
+
+def build_story_generation_messages(
+    *,
+    character_name: str,
+    persona: str,
+    traits_summary: str,
+    friends: Sequence[str],
+    timeline_entries: Sequence[Mapping[str, Any] | str],
+    gap_start: str,
+    gap_end: str,
+    trust_level: float,
+    interest_level: float,
+    max_events: int = 3,
+) -> list[dict[str, str]]:
+    """Build LLM messages for generating fictional gap life events.
+
+    The returned prompt asks for strict JSON with a top-level ``events`` array.
+    Each event is expected to contain ``happened_at``, ``title``, ``content``,
+    ``participants``, ``is_intimate``, and an optional ``mood_hint``.
+
+    Args:
+        character_name: Character display name.
+        persona: Canonical runtime persona/system prompt text.
+        traits_summary: Short summary of stable traits, habits, and biography.
+        friends: Known friend/relationship names.
+        timeline_entries: Existing timeline entries for grounding/consistency.
+        gap_start: ISO 8601 start of the elapsed gap window.
+        gap_end: ISO 8601 end of the elapsed gap window.
+        trust_level: Current trust level (0..1) controlling disclosure depth.
+        interest_level: Current interest level (0..1) controlling vividness/initiative.
+        max_events: Maximum number of events to generate.
+
+    Returns:
+        Chat message list suitable for an OpenAI-compatible chat completion call.
+    """
+    friends_line = ", ".join(
+        _normalize_prompt_text(name) for name in friends if _normalize_prompt_text(name)
+    )
+    friends_text = friends_line if friends_line else "(none)"
+    timeline_text = _format_timeline_entries_for_prompt(timeline_entries)
+    trust_guidance = _describe_trust_disclosure_guidance(trust_level)
+    interest_guidance = _describe_interest_story_guidance(interest_level)
+    prompt = (
+        "Generate plausible fictional off-screen life events for the character "
+        "for the elapsed gap window.\n"
+        "Return only strict JSON matching the output contract.\n\n"
+        f"Character name: {_normalize_prompt_text(character_name)}\n"
+        f"Max events to generate: {max(0, int(max_events))}\n"
+        f"Gap start (inclusive window anchor): {_normalize_prompt_text(gap_start)}\n"
+        f"Gap end (inclusive window anchor): {_normalize_prompt_text(gap_end)}\n"
+        f"Trust level: {float(trust_level):.2f}\n"
+        f"Interest level: {float(interest_level):.2f}\n"
+        f"Trust guidance: {trust_guidance}\n"
+        f"Interest guidance: {interest_guidance}\n\n"
+        "Persona (stable):\n"
+        f"{_normalize_prompt_text(persona) or '(none)'}\n\n"
+        "Stable traits summary:\n"
+        f"{_normalize_prompt_text(traits_summary) or '(none)'}\n\n"
+        "Known friends/relationships:\n"
+        f"{friends_text}\n\n"
+        "Existing timeline (do not contradict):\n"
+        f"{timeline_text}\n\n"
+        "Constraints:\n"
+        "- Only include events that happened during the gap window.\n"
+        "- Keep events fictional (not news).\n"
+        "- If no meaningful event fits, return {\"events\": []}.\n"
+        "- Output JSON only."
+    )
+    return [
+        {"role": "system", "content": STORY_GENERATION_SYSTEM_PROMPT},
+        {"role": "user", "content": prompt},
+    ]
+
+
+def build_story_contradiction_check_messages(
+    *,
+    character_name: str,
+    persona: str,
+    traits_summary: str,
+    friends: Sequence[str],
+    timeline_entries: Sequence[Mapping[str, Any] | str],
+    candidate_event: Mapping[str, Any] | str,
+) -> list[dict[str, str]]:
+    """Build LLM messages for checking a candidate story event consistency.
+
+    The returned prompt asks for strict JSON with ``is_consistent``,
+    ``contradiction``, ``needs_explanation``, ``explanation``, and
+    ``safe_to_store``.
+
+    Args:
+        character_name: Character display name.
+        persona: Canonical runtime persona/system prompt text.
+        traits_summary: Short summary of stable traits, habits, and biography.
+        friends: Known friend/relationship names.
+        timeline_entries: Existing timeline entries for consistency checking.
+        candidate_event: Candidate story event payload to validate.
+
+    Returns:
+        Chat message list suitable for an OpenAI-compatible chat completion call.
+    """
+    friends_line = ", ".join(
+        _normalize_prompt_text(name) for name in friends if _normalize_prompt_text(name)
+    )
+    friends_text = friends_line if friends_line else "(none)"
+    timeline_text = _format_timeline_entries_for_prompt(timeline_entries)
+    candidate_text = _format_candidate_event_for_prompt(candidate_event)
+    prompt = (
+        "Check whether the candidate fictional life event is consistent with the "
+        "character's known timeline, stable traits, and relationships.\n"
+        "Return only strict JSON matching the output contract.\n\n"
+        f"Character name: {_normalize_prompt_text(character_name)}\n\n"
+        "Persona (stable):\n"
+        f"{_normalize_prompt_text(persona) or '(none)'}\n\n"
+        "Stable traits summary:\n"
+        f"{_normalize_prompt_text(traits_summary) or '(none)'}\n\n"
+        "Known friends/relationships:\n"
+        f"{friends_text}\n\n"
+        "Existing timeline:\n"
+        f"{timeline_text}\n\n"
+        "Candidate event:\n"
+        f"{candidate_text}\n\n"
+        "Decision guidance:\n"
+        "- safe_to_store must be false when contradiction has no clear explanation "
+        "or when you are uncertain.\n"
+        "- safe_to_store may be true for an intentional contradiction only when an "
+        "explicit in-story explanation is present and clear."
+    )
+    return [
+        {"role": "system", "content": STORY_CONTRADICTION_CHECK_SYSTEM_PROMPT},
+        {"role": "user", "content": prompt},
+    ]
+
+
+def _format_timeline_entries_for_prompt(
+    timeline_entries: Sequence[Mapping[str, Any] | str],
+) -> str:
+    """Format timeline entries into stable plain-text lines for prompts."""
+    lines: list[str] = []
+    for item in timeline_entries:
+        if isinstance(item, Mapping):
+            happened_at = _normalize_prompt_text(
+                item.get("happened_at") or item.get("date") or item.get("time") or ""
+            )
+            title = _normalize_prompt_text(item.get("title") or "")
+            content = _normalize_prompt_text(
+                item.get("content") or item.get("summary") or item.get("text") or ""
+            )
+            participants_raw = item.get("participants") or item.get("friends") or []
+            participants = ""
+            if isinstance(participants_raw, (list, tuple, set)):
+                names = [
+                    _normalize_prompt_text(name)
+                    for name in participants_raw
+                    if _normalize_prompt_text(name)
+                ]
+                participants = ", ".join(names)
+            elif isinstance(participants_raw, str):
+                participants = _normalize_prompt_text(participants_raw)
+            parts = [part for part in (happened_at, title, content) if part]
+            line = " | ".join(parts)
+            if participants:
+                line = f"{line} (participants: {participants})" if line else (
+                    f"(participants: {participants})"
+                )
+            if line:
+                lines.append(f"- {line}")
+            continue
+
+        text = _normalize_prompt_text(item)
+        if text:
+            lines.append(f"- {text}")
+    return "\n".join(lines) if lines else "(none)"
+
+
+def _format_candidate_event_for_prompt(candidate_event: Mapping[str, Any] | str) -> str:
+    """Format a candidate event payload for contradiction-check prompts."""
+    if isinstance(candidate_event, Mapping):
+        happened_at = _normalize_prompt_text(candidate_event.get("happened_at") or "")
+        title = _normalize_prompt_text(candidate_event.get("title") or "")
+        content = _normalize_prompt_text(candidate_event.get("content") or "")
+        participants_raw = candidate_event.get("participants") or []
+        participants = ""
+        if isinstance(participants_raw, (list, tuple, set)):
+            names = [
+                _normalize_prompt_text(name)
+                for name in participants_raw
+                if _normalize_prompt_text(name)
+            ]
+            participants = ", ".join(names)
+        elif isinstance(participants_raw, str):
+            participants = _normalize_prompt_text(participants_raw)
+        is_intimate = candidate_event.get("is_intimate")
+        lines = [
+            f"happened_at: {happened_at or '(none)'}",
+            f"title: {title or '(none)'}",
+            f"content: {content or '(none)'}",
+            f"participants: {participants or '(none)'}",
+            f"is_intimate: {is_intimate!s}",
+        ]
+        mood_hint = _normalize_prompt_text(candidate_event.get("mood_hint") or "")
+        if mood_hint:
+            lines.append(f"mood_hint: {mood_hint}")
+        explanation = _normalize_prompt_text(
+            candidate_event.get("explanation")
+            or candidate_event.get("contradiction_note")
+            or ""
+        )
+        if explanation:
+            lines.append(f"explanation: {explanation}")
+        return "\n".join(lines)
+
+    text = _normalize_prompt_text(candidate_event)
+    return text if text else "(none)"
+
+
+def _describe_trust_disclosure_guidance(trust_level: float) -> str:
+    """Map trust level to disclosure guidance for story generation."""
+    trust = float(trust_level)
+    if trust < 0.40:
+        return "low trust: do not include intimate or deeply personal disclosure"
+    if trust >= 0.70:
+        return "high trust: personal or intimate disclosure is allowed when plausible"
+    return (
+        "medium trust: mild personal details are allowed, "
+        "avoid deeply intimate disclosure"
+    )
+
+
+def _describe_interest_story_guidance(interest_level: float) -> str:
+    """Map interest level to vividness/initiative guidance for story generation."""
+    interest = float(interest_level)
+    if interest < 0.40:
+        return "low interest: keep events mundane or low-key"
+    if interest >= 0.70:
+        return "high interest: events may be more vivid and proactively topic-worthy"
+    return "medium interest: keep events natural and moderately engaging"

@@ -8,10 +8,17 @@ function with no request state. Services should import it directly; a thin
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
+
+if TYPE_CHECKING:
+    from app.services.story_service import StoryService  # type: ignore[import-not-found]
+else:
+    # Runtime placeholder so module-level Annotated aliases remain evaluable
+    # before app.services.story_service is implemented (T006).
+    StoryService = object  # type: ignore[assignment,misc]
 
 from app.config import Settings, get_settings
 from app.db import async_session_factory
@@ -40,6 +47,7 @@ __all__ = [
     "MoodServiceDep",
     "SafeEvaluatorDep",
     "SettingsDep",
+    "StoryServiceDep",
     "get_apply_evaluation",
     "get_chat_service",
     "get_db",
@@ -48,6 +56,7 @@ __all__ = [
     "get_mood_service",
     "get_safe_evaluator",
     "get_settings",
+    "get_story_service",
 ]
 
 
@@ -99,6 +108,27 @@ def get_memory_service() -> MemoryService:
     return MemoryService()
 
 
+def get_story_service(
+    session: Annotated[AsyncSession, Depends(get_db)],
+    llm_client: Annotated[LLMClient, Depends(get_llm_client)],
+    mood_service: Annotated[MoodService, Depends(get_mood_service)],
+    safe_evaluator: Annotated[SafeEmotionEvaluator, Depends(get_safe_evaluator)],
+) -> StoryService:
+    """Build a story service with DB, LLM, mood, and safe evaluator dependencies.
+
+    The StoryService import is local to avoid import-time failure while the
+    story_service module is not yet implemented.
+    """
+    from app.services.story_service import StoryService  # type: ignore[import-not-found]
+
+    return StoryService(
+        session=session,
+        llm_client=llm_client,
+        mood_service=mood_service,
+        safe_evaluator=safe_evaluator,
+    )
+
+
 def get_apply_evaluation() -> ApplyEvaluationFn:
     """Return the pure emotion-engine apply function (no request state)."""
     return apply_evaluation
@@ -111,4 +141,5 @@ ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
 SafeEvaluatorDep = Annotated[SafeEmotionEvaluator, Depends(get_safe_evaluator)]
 MoodServiceDep = Annotated[MoodService, Depends(get_mood_service)]
 MemoryServiceDep = Annotated[MemoryService, Depends(get_memory_service)]
+StoryServiceDep = Annotated[StoryService, Depends(get_story_service)]
 ApplyEvaluationDep = Annotated[ApplyEvaluationFn, Depends(get_apply_evaluation)]
