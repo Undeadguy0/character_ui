@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -187,6 +188,80 @@ def make_conversation_summary_payload(**overrides: Any) -> dict[str, Any]:
         "summary_text": (
             "Пользователь представился как Алексей и сказал, что любит синий цвет."
         ),
+    }
+    payload.update(overrides)
+    return payload
+
+
+def utc_dt(
+    year: int,
+    month: int,
+    day: int,
+    hour: int = 0,
+    minute: int = 0,
+    second: int = 0,
+) -> datetime:
+    """Build a deterministic UTC datetime for gap/idempotency tests."""
+    return datetime(year, month, day, hour, minute, second, tzinfo=UTC)
+
+
+def make_story_event_item(**overrides: Any) -> dict[str, Any]:
+    """Build a valid story-event item for feature 004 LLM payload tests."""
+    item: dict[str, Any] = {
+        "happened_at": "2026-12-10T10:00:00Z",
+        "title": "Прогулка у моря",
+        "content": "Вышла прогуляться к морю и встретила знакомого.",
+        "participants": ["знакомый"],
+        "is_intimate": False,
+        "mood_hint": "calm_positive",
+    }
+    item.update(overrides)
+    return item
+
+
+def make_story_generation_payload(
+    *,
+    events: Sequence[Mapping[str, Any]] | None = None,
+    event_overrides: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a valid story-generation LLM JSON payload for feature 004 tests.
+
+    Matches the generation contract: top-level ``events`` list with items that
+    contain ``happened_at``, ``title``, ``content``, ``participants``,
+    ``is_intimate``, and ``mood_hint``.
+
+    Args:
+        events: Full events list to use. When provided, items are copied as dicts.
+        event_overrides: Field overrides applied to the default generated event
+            when ``events`` is not provided.
+
+    Returns:
+        JSON-serializable payload dictionary.
+    """
+    if events is not None:
+        return {"events": [dict(item) for item in events]}
+    return {"events": [make_story_event_item(**(event_overrides or {}))]}
+
+
+def make_story_contradiction_payload(**overrides: Any) -> dict[str, Any]:
+    """Build a valid story consistency-check LLM JSON payload for feature 004 tests.
+
+    Matches the consistency-check contract: ``is_consistent``,
+    ``contradiction``, ``needs_explanation``, ``explanation``, and
+    ``safe_to_store``.
+
+    Args:
+        **overrides: Field overrides merged into the default payload.
+
+    Returns:
+        JSON-serializable payload dictionary.
+    """
+    payload: dict[str, Any] = {
+        "is_consistent": True,
+        "contradiction": "",
+        "needs_explanation": False,
+        "explanation": "",
+        "safe_to_store": True,
     }
     payload.update(overrides)
     return payload

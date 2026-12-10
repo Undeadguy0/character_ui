@@ -117,10 +117,104 @@ def format_memory_block(
     return "\n".join(lines)
 
 
+def _coerce_story_value(entry: object, *names: str) -> object | None:
+    """Return the first present attribute/key value from a story entry."""
+    if isinstance(entry, Mapping):
+        for name in names:
+            if name in entry and entry[name] is not None:
+                value: object | None = entry[name]
+                return value
+        return None
+    for name in names:
+        attr_value: object | None = getattr(entry, name, None)
+        if attr_value is not None:
+            return attr_value
+    return None
+
+
+def _format_story_datetime(value: object | None) -> str:
+    """Format a story timestamp/date for prompt display."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    # datetime/date-like objects (avoid importing datetime at module level).
+    isoformat = getattr(value, "isoformat", None)
+    if callable(isoformat):
+        try:
+            rendered = isoformat(sep=" ", timespec="minutes")
+        except TypeError:
+            rendered = isoformat()
+        if isinstance(rendered, str):
+            # Keep prompt compact: drop seconds/microseconds/tz noise when present.
+            return rendered.replace("T", " ").replace("+00:00", "Z").strip()
+    return str(value).strip()
+
+
+def _coerce_story_line(entry: object) -> str:
+    """Render a story timeline entry as a compact prompt line.
+
+    Accepts strings, mappings, or objects with common StoryEvent-like fields
+    (happened_at/date, title, content, is_fiction). Structured entries always
+    include the fiction marker ``[вымысел]``.
+    """
+    if isinstance(entry, str):
+        text = entry.strip()
+        if not text:
+            return ""
+        return text if "[вымысел]" in text else f"[вымысел] {text}"
+
+    if isinstance(entry, Mapping) or not isinstance(entry, (str, bytes, bytearray)):
+        happened_at = _coerce_story_value(entry, "happened_at", "date", "time")
+        title = _coerce_story_value(entry, "title")
+        content = _coerce_story_value(entry, "content", "text")
+        is_fiction = _coerce_story_value(entry, "is_fiction")
+
+        # If it doesn't look like a structured story entry, fall back to text.
+        has_structured_fields = any(
+            value is not None for value in (happened_at, title, content, is_fiction)
+        )
+        if has_structured_fields:
+            date_text = _format_story_datetime(happened_at)
+            title_text = str(title).strip() if title is not None else ""
+            content_text = str(content).strip() if content is not None else ""
+
+            main_text = ""
+            if title_text and content_text:
+                # Avoid duplicating when title and content are identical.
+                main_text = (
+                    title_text
+                    if title_text == content_text
+                    else f"{title_text}: {content_text}"
+                )
+            else:
+                main_text = title_text or content_text
+
+            parts: list[str] = ["[вымысел]"]
+            if date_text:
+                parts.append(date_text)
+            if main_text:
+                # Use " | " after date/marker when we have a date, else space.
+                if date_text:
+                    return f"[вымысел] {date_text} | {main_text}"
+                return f"[вымысел] {main_text}"
+            # Structured but empty payload: still keep an explicit marker.
+            return "[вымысел]" if not date_text else f"[вымысел] {date_text}"
+
+    text = str(entry).strip()
+    if not text:
+        return ""
+    return text if "[вымысел]" in text else f"[вымысел] {text}"
+
+
 def format_stories_block(stories: Sequence[object] | str | None = None) -> str:
     """Format the reserved stories slot (feature 004).
 
     Returns an explicit empty placeholder when no stories are provided.
+    Accepts a preformatted string, or a sequence of story entries (strings,
+    mappings, or StoryEvent-like objects). Structured entries render with the
+    fiction marker ``[вымысел]`` and available date/title/content fields.
+    Caller controls bounded recent selection by passing the desired subset.
     """
     if stories is None:
         return _EMPTY_STORIES_BLOCK
@@ -131,7 +225,16 @@ def format_stories_block(stories: Sequence[object] | str | None = None) -> str:
             if text
             else _EMPTY_STORIES_BLOCK
         )
-    items = [str(item).strip() for item in stories if str(item).strip()]
+    if isinstance(stories, (Mapping, bytes, bytearray)):
+        # A single mapping/bytes payload is not a stories list; render as one entry.
+        rendered = _coerce_story_line(stories)
+        items = [rendered] if rendered else []
+    else:
+        items = [
+            line
+            for line in (_coerce_story_line(item) for item in stories)
+            if line
+        ]
     if not items:
         return _EMPTY_STORIES_BLOCK
     lines = ["Сюжетные истории (слот, feature 004):"]

@@ -56,11 +56,11 @@
 
 **Checkpoint**: Story service, API skeleton, and prompt rendering are ready for integration.
 
-- [ ] T006 [US1] Implement core `StoryService` in `backend/app/services/story_service.py`: gap anchor lookup (latest previous user message `created_at` in default conversation, exclude current message), meaningful-gap threshold default 30 minutes, no-op when no previous interaction, gap window calculation, idempotency guard by (`character_id`,`conversation_id`,`gap_end_at`) / already processed gap, and timeline list query ordered chronologically by `happened_at` asc (`created_at` tie-breaker).
-- [ ] T007 [P] [US5] Implement timeline API router in `backend/app/api/stories.py` with `GET /api/stories?limit=1..200` (default 50) returning only fictional timeline entries and `POST /api/stories/generate` (optional `now`) calling `StoryService` idempotent generation; map errors to safe JSON error responses per contract.
-- [ ] T008 [P] [US5] Register stories router in `backend/app/main.py` (`/api/stories`) without breaking existing routes.
-- [ ] T009 [P] [US5] Extend `format_stories_block()` / story prompt rendering in `backend/app/services/prompt_builder.py` to render real timeline entries (bounded recent selection support via caller), include fiction marker `[вымысел]` and date/title/content, keep explicit empty placeholder when no stories, and keep news slot separate/unchanged.
-- [ ] T010 [P] [US1] Add/extend unit test fixtures/helpers for story timestamps and fake LLM responses in `backend/tests/conftest.py` (only if needed) to support deterministic gap/idempotency tests without touching unrelated fixtures.
+- [X] T006 [US1] Implement core `StoryService` in `backend/app/services/story_service.py`: gap anchor lookup (latest previous user message `created_at` in default conversation, exclude current message), meaningful-gap threshold default 30 minutes, no-op when no previous interaction, gap window calculation, idempotency guard by (`character_id`,`conversation_id`,`gap_end_at`) / already processed gap, and timeline list query ordered chronologically by `happened_at` asc (`created_at` tie-breaker).
+- [X] T007 [P] [US5] Implement timeline API router in `backend/app/api/stories.py` with `GET /api/stories?limit=1..200` (default 50) returning only fictional timeline entries and `POST /api/stories/generate` (optional `now`) calling `StoryService` idempotent generation; map errors to safe JSON error responses per contract.
+- [X] T008 [P] [US5] Register stories router in `backend/app/main.py` (`/api/stories`) without breaking existing routes.
+- [X] T009 [P] [US5] Extend `format_stories_block()` / story prompt rendering in `backend/app/services/prompt_builder.py` to render real timeline entries (bounded recent selection support via caller), include fiction marker `[вымысел]` and date/title/content, keep explicit empty placeholder when no stories, and keep news slot separate/unchanged.
+- [X] T010 [P] [US1] Add/extend unit test fixtures/helpers for story timestamps and fake LLM responses in `backend/tests/conftest.py` (only if needed) to support deterministic gap/idempotency tests without touching unrelated fixtures.
 
 **Parallel example (Wave 1):**
 - Subagent A: T006 in `backend/app/services/story_service.py`
