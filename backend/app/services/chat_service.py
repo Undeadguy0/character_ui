@@ -30,6 +30,8 @@ logger = logging.getLogger(__name__)
 REPLY_GENERATION_FAILED_CODE = "reply_generation_failed"
 REPLY_GENERATION_FAILED_MESSAGE = "Не удалось получить ответ. Попробуйте ещё раз."
 ASSESSMENT_UNAVAILABLE_MESSAGE = "Эмоциональная оценка недоступна."
+STORY_GAP_TIMEOUT_SECONDS = 10.0
+STORY_PROMPT_TIMELINE_LIMIT = 5
 
 
 class ChatServiceError(Exception):
@@ -84,6 +86,7 @@ class ChatService:
         mood_service: MoodService | None = None,
         safe_evaluator: SafeEmotionEvaluator | None = None,
         memory_service: MemoryService | None = None,
+        story_service: Any | None = None,
     ) -> None:
         self._session = session
         self._llm_client = llm_client
@@ -92,6 +95,7 @@ class ChatService:
         self._memory_service = memory_service or MemoryService(
             llm_client=llm_client,  # type: ignore[arg-type]
         )
+        self._story_service = story_service
         # Set during reply streaming when the safe evaluator reports failure (US4).
         self.assessment_unavailable: bool = False
         self.assessment_unavailable_reason: EvaluatorFailureReason | None = None
@@ -270,12 +274,109 @@ class ChatService:
         finally:
             ChatService._in_flight_message_ids.discard(user_message.id)
 
+    def _get_story_service(self) -> Any | None:
+        """Return injected StoryService or lazily construct one when deps allow.
+
+        Construction is local to chat_service to keep story integration optional
+        and avoid import-time coupling in callers that do not use stories.
+        """
+        if self._story_service is not None:
+            return self._story_service
+
+        if self._mood_service is None or self._safe_evaluator is None:
+            return None
+
+        from app.services.story_service import StoryService
+
+        return StoryService(
+            session=self._session,
+            llm_client=self._llm_client,  # type: ignore[arg-type]
+            mood_service=self._mood_service,
+            safe_evaluator=self._safe_evaluator,
+        )
+
+    async def _run_story_gap_generation_safe(
+        self,
+        *,
+        user_message: MessageModel,
+    ) -> list[object]:
+        """Run story-gap generation fail-safe and return recent timeline entries.
+
+        The story step must never block chat reply generation (FR-014). Any
+        generation/check/evaluation/timeout failure is logged and collapsed to an
+        empty timeline context for this prompt.
+        """
+        story_service = self._get_story_service()
+        if story_service is None:
+            return []
+
+        now = datetime.now(UTC)
+        try:
+            await asyncio.wait_for(
+                story_service.generate_for_gap(
+                    character_id=DEFAULT_CHARACTER_ID,
+                    conversation_id=user_message.conversation_id,
+                    now=now,
+                    exclude_message_id=user_message.id,
+                ),
+                timeout=STORY_GAP_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            logger.warning(
+                "Story gap generation timed out; continuing without new stories "
+                "(conversation_id=%s, user_message_id=%s)",
+                user_message.conversation_id,
+                user_message.id,
+            )
+            try:
+                await self._session.rollback()
+            except Exception:
+                logger.exception("Story timeout rollback failed")
+        except Exception:
+            logger.exception(
+                "Story gap generation failed; continuing without new stories "
+                "(conversation_id=%s, user_message_id=%s)",
+                user_message.conversation_id,
+                user_message.id,
+            )
+            try:
+                await self._session.rollback()
+            except Exception:
+                logger.exception("Story failure rollback failed")
+
+        try:
+            timeline_entries: list[object] = list(
+                await story_service.list_timeline(
+                    character_id=DEFAULT_CHARACTER_ID,
+                    conversation_id=user_message.conversation_id,
+                    limit=STORY_PROMPT_TIMELINE_LIMIT,
+                )
+            )
+            return timeline_entries
+        except Exception:
+            logger.exception(
+                "Story timeline load failed; continuing without story context "
+                "(conversation_id=%s, user_message_id=%s)",
+                user_message.conversation_id,
+                user_message.id,
+            )
+            try:
+                await self._session.rollback()
+            except Exception:
+                logger.exception("Story timeline rollback failed")
+            return []
+
     async def _prepare_reply_prompt(
         self,
         user_message: MessageModel,
     ) -> list[dict[str, str]]:
         """Apply mood updates (when wired) and build the LLM prompt messages."""
         history = await self._history_for_prompt(user_message_id=user_message.id)
+        # Feature 004: fail-safe story-gap generation before prompt assembly.
+        # Any failure/timeout is contained inside the helper; chat continues.
+        timeline_entries = await self._run_story_gap_generation_safe(
+            user_message=user_message,
+        )
 
         mood_service = self._mood_service
         safe_evaluator = self._safe_evaluator
@@ -297,6 +398,7 @@ class ChatService:
                     mood=None,
                     memory_facts=memory_context.facts,
                     memory_summary=memory_context.summary_text,
+                    stories=timeline_entries,
                 )
             )
 
@@ -350,6 +452,7 @@ class ChatService:
             mood=mood_vector,
             memory_facts=memory_context.facts,
             memory_summary=memory_context.summary_text,
+            stories=timeline_entries,
         )
 
     async def _load_persona_and_memory(

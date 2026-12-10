@@ -78,10 +78,10 @@
 
 ### Implementation
 
-- [ ] T011 [US1] Extend `StoryService` in `backend/app/services/story_service.py` to generate candidate events via `LLMClient.generate_chat()` using the generation prompt template; parse/validate strict JSON; create `StoryEvent` rows with required fields (`is_fiction=true`, `source_kind="generated_gap_event"`, gap bounds, happened_at inside/plausibly within gap); persist only valid candidates.
-- [ ] T012 [US1] Add idempotent "already processed gap" behavior in `backend/app/services/story_service.py` (return `created=0`, `skipped_reason="already_processed"` / `"no_previous_interaction"` / `"gap_too_small"`) and ensure retries do not duplicate events for same processed gap.
-- [ ] T013 [US1] Integrate fail-safe story generation trigger in `backend/app/services/chat_service.py`: on next user interaction before prompt assembly, attempt gap processing for default character/conversation using bounded failure handling; on any story-step failure/timeout log and continue chat without blocking reply.
-- [ ] T014 [US1] Pass selected recent timeline entries into `build_reply_messages(..., stories=...)` in `backend/app/services/chat_service.py` (bounded recent subset, chronological inside block) while keeping memory/mood/news block behavior unchanged.
+- [X] T011 [US1] Extend `StoryService` in `backend/app/services/story_service.py` to generate candidate events via `LLMClient.generate_chat()` using the generation prompt template; parse/validate strict JSON; create `StoryEvent` rows with required fields (`is_fiction=true`, `source_kind="generated_gap_event"`, gap bounds, happened_at inside/plausibly within gap); persist only valid candidates.
+- [X] T012 [US1] Add idempotent "already processed gap" behavior in `backend/app/services/story_service.py` (return `created=0`, `skipped_reason="already_processed"` / `"no_previous_interaction"` / `"gap_too_small"`) and ensure retries do not duplicate events for same processed gap.
+- [X] T013 [US1] Integrate fail-safe story generation trigger in `backend/app/services/chat_service.py`: on next user interaction before prompt assembly, attempt gap processing for default character/conversation using bounded failure handling; on any story-step failure/timeout log and continue chat without blocking reply.
+- [X] T014 [US1] Pass selected recent timeline entries into `build_reply_messages(..., stories=...)` in `backend/app/services/chat_service.py` (bounded recent subset, chronological inside block) while keeping memory/mood/news block behavior unchanged.
 
 **Checkpoint**: US1 MVP works end-to-end (gap -> timeline stored -> prompt sees stories) and is idempotent.
 

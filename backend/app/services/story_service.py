@@ -6,6 +6,7 @@ consistency checks, and mood impact on top of these safe/no-op foundations.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -15,8 +16,11 @@ from typing import Any, Protocol
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.character import DEFAULT_CHARACTER_ID
+from app.llm.prompts import build_story_generation_messages
+from app.models.character import DEFAULT_CHARACTER_ID, CharacterProfile
+from app.models.memory import MemoryFact, MemorySubjectType
 from app.models.message import DEFAULT_CONVERSATION_ID, Message, MessageRole
+from app.models.mood import MoodState
 from app.models.story import StoryEvent
 
 logger = logging.getLogger(__name__)
@@ -25,6 +29,11 @@ DEFAULT_MEANINGFUL_GAP_MINUTES = 30
 DEFAULT_MEANINGFUL_GAP = timedelta(minutes=DEFAULT_MEANINGFUL_GAP_MINUTES)
 DEFAULT_STORY_LIST_LIMIT = 50
 MAX_STORY_LIST_LIMIT = 200
+DEFAULT_GENERATION_MAX_EVENTS = 3
+DEFAULT_TRUST_LEVEL = 0.5
+DEFAULT_INTEREST_LEVEL = 0.5
+# Allowed leeway when accepting/clamping model-provided happened_at values.
+HAPPENED_AT_WINDOW_LEEWAY = timedelta(minutes=5)
 
 
 class SupportsGenerateChat(Protocol):
@@ -43,6 +52,133 @@ def _ensure_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
+
+
+def _coerce_json_object(payload: str | Mapping[str, Any]) -> dict[str, Any]:
+    """Parse a strict-JSON payload into a dict.
+
+    Accepts a mapping directly (for tests/callers) or a JSON string. Raises
+    ValueError for invalid JSON or non-object top-level shapes.
+    """
+    if isinstance(payload, Mapping):
+        data = dict(payload)
+    else:
+        text = payload.strip()
+        if not text:
+            raise ValueError("empty JSON payload")
+        # Tolerate accidental fenced JSON without logging raw content.
+        if text.startswith("```"):
+            lines = text.splitlines()
+            if lines and lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].strip().startswith("```"):
+                lines = lines[:-1]
+            text = "\n".join(lines).strip()
+        data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError("JSON payload must be an object")
+    return data
+
+
+def _normalize_text(value: Any) -> str:
+    """Normalize arbitrary input to a trimmed string."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    return str(value).strip()
+
+
+def _parse_iso_datetime(value: Any) -> datetime | None:
+    """Parse an ISO-8601 datetime into a UTC-aware datetime.
+
+    Returns None for invalid/empty values. This never raises.
+    """
+    text = _normalize_text(value)
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if not isinstance(parsed, datetime):
+        return None
+    return _ensure_utc(parsed)
+
+
+def _clamp_happened_at(
+    happened_at: datetime,
+    *,
+    gap_start_at: datetime,
+    gap_end_at: datetime,
+) -> datetime | None:
+    """Clamp a candidate event time to the gap window when plausibly within it.
+
+    Returns None when the timestamp is far outside the gap window and cannot be
+    trusted as a gap event.
+    """
+    candidate = _ensure_utc(happened_at)
+    start = _ensure_utc(gap_start_at)
+    end = _ensure_utc(gap_end_at)
+    lower = start - HAPPENED_AT_WINDOW_LEEWAY
+    upper = end + HAPPENED_AT_WINDOW_LEEWAY
+    if candidate < lower or candidate > upper:
+        return None
+    if candidate < start:
+        return start
+    if candidate > end:
+        return end
+    return candidate
+
+
+def _normalize_participants(value: Any) -> list[str]:
+    """Normalize participant names into a clean string list."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        name = _normalize_text(value)
+        return [name] if name else []
+    if isinstance(value, (list, tuple, set)):
+        names: list[str] = []
+        seen: set[str] = set()
+        for item in value:
+            name = _normalize_text(item)
+            if not name:
+                continue
+            key = name.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            names.append(name)
+        return names
+    return []
+
+def _build_traits_summary(profile: CharacterProfile) -> str:
+    """Build a compact stable-traits summary for story generation grounding.
+
+    Uses only fields available on the profile model. Missing optional fields are
+    ignored so generation remains fail-safe.
+    """
+    parts: list[str] = []
+    name = _normalize_text(getattr(profile, "name", ""))
+    if name:
+        parts.append(f"Name: {name}")
+    # Optional descriptive fields may exist on future/extended profile models.
+    for attr, label in (
+        ("traits", "Traits"),
+        ("habits", "Habits"),
+        ("biography", "Biography"),
+        ("description", "Description"),
+    ):
+        value = _normalize_text(getattr(profile, attr, ""))
+        if value:
+            parts.append(f"{label}: {value}")
+    if not parts:
+        return "(no structured traits available)"
+    return "\n".join(parts)
+
 
 
 @dataclass(slots=True, frozen=True)
@@ -225,11 +361,12 @@ class StoryService:
         exclude_message_id: str | None = None,
         min_gap: timedelta = DEFAULT_MEANINGFUL_GAP,
     ) -> StoryGenerationResult:
-        """Detect a meaningful unprocessed gap and return a generation outcome.
+        """Detect a meaningful unprocessed gap and generate timeline events.
 
-        This T006 foundation performs only anchor/gap/idempotency checks and never
-        calls the LLM or mutates mood. Later tasks extend this method with
-        generation, consistency validation, persistence, and mood impact.
+        This method is fail-safe: normal no-op conditions return a skipped
+        outcome, and generation/parse failures do not persist broken entries.
+        Idempotency is enforced by checking for an already-processed gap before
+        calling the LLM.
         """
         moment = _ensure_utc(now or datetime.now(UTC))
         anchor = await self.get_gap_anchor(
@@ -240,40 +377,303 @@ class StoryService:
             return StoryGenerationResult(
                 created=0,
                 skipped_reason="no_previous_interaction",
+                items=[],
             )
 
         gap_window = self.compute_gap_window(anchor=anchor, now=moment)
         if not self.is_meaningful_gap(gap_window, min_gap=min_gap):
-            return StoryGenerationResult(created=0, skipped_reason="gap_too_small")
+            return StoryGenerationResult(
+                created=0,
+                skipped_reason="gap_too_small",
+                items=[],
+            )
 
-        if await self.has_processed_gap(
+        already_processed = await self.has_processed_gap(
             character_id=character_id,
             conversation_id=conversation_id,
-            gap_end_at=gap_window.gap_end_at,
             gap_start_at=gap_window.gap_start_at,
-        ):
+            gap_end_at=gap_window.gap_end_at,
+        )
+        if already_processed:
             return StoryGenerationResult(
                 created=0,
                 skipped_reason="already_processed",
+                items=[],
             )
 
-        logger.info(
-            "Story gap ready for generation "
-            "(character_id=%s conversation_id=%s gap_start_at=%s gap_end_at=%s)",
-            character_id,
-            conversation_id,
-            gap_window.gap_start_at.isoformat(),
-            gap_window.gap_end_at.isoformat(),
+        profile = await self._session.get(CharacterProfile, character_id)
+        if profile is None:
+            logger.warning(
+                "Story generation skipped: character profile not found "
+                "(character_id=%s)",
+                character_id,
+            )
+            return StoryGenerationResult(
+                created=0,
+                skipped_reason="generation_failed",
+                items=[],
+            )
+
+        try:
+            messages = await self._load_generation_context(
+                character_id=character_id,
+                conversation_id=conversation_id,
+                gap_window=gap_window,
+                profile=profile,
+            )
+            raw = await self._llm_client.generate_chat(messages)
+        except Exception:
+            logger.warning(
+                "Story generation LLM call failed "
+                "(character_id=%s, conversation_id=%s)",
+                character_id,
+                conversation_id,
+                exc_info=True,
+            )
+            return StoryGenerationResult(
+                created=0,
+                skipped_reason="generation_failed",
+                items=[],
+            )
+
+        try:
+            candidates = self._parse_generation_payload(raw)
+        except ValueError:
+            logger.warning(
+                "Story generation returned invalid JSON payload "
+                "(character_id=%s, conversation_id=%s)",
+                character_id,
+                conversation_id,
+            )
+            return StoryGenerationResult(
+                created=0,
+                skipped_reason="generation_failed",
+                items=[],
+            )
+
+        valid_items = self._build_story_events(
+            candidates,
+            character_id=character_id,
+            conversation_id=conversation_id,
+            gap_window=gap_window,
         )
-        # T011/T019/T013 will generate, validate, persist events, and apply mood.
+
+        if not valid_items:
+            # No valid events were produced. We do not persist broken entries.
+            # Because no StoryEvent row is stored for this gap, a future retry may
+            # call the LLM again; this creates no duplicates (the key T012 safety
+            # requirement) but is not a "processed gap" marker.
+            return StoryGenerationResult(
+                created=0,
+                skipped_reason="no_valid_events",
+                items=[],
+            )
+
+        # Re-check idempotency before persisting to reduce duplicate risk when
+        # the same gap is triggered concurrently.
+        already_processed = await self.has_processed_gap(
+            character_id=character_id,
+            conversation_id=conversation_id,
+            gap_start_at=gap_window.gap_start_at,
+            gap_end_at=gap_window.gap_end_at,
+        )
+        if already_processed:
+            return StoryGenerationResult(
+                created=0,
+                skipped_reason="already_processed",
+                items=[],
+            )
+
+        for item in valid_items:
+            self._session.add(item)
+        await self._session.commit()
+        for item in valid_items:
+            await self._session.refresh(item)
+
         return StoryGenerationResult(
-            created=0,
-            skipped_reason="generation_not_implemented",
+            created=len(valid_items),
+            skipped_reason=None,
+            items=valid_items,
+        )
+
+
+    async def _load_generation_context(
+        self,
+        *,
+        character_id: str,
+        conversation_id: str,
+        gap_window: StoryGapWindow,
+        profile: CharacterProfile,
+    ) -> list[dict[str, str]]:
+        """Load DB context and build generation messages (async)."""
+        trust_level, interest_level = await self._read_trust_interest(character_id)
+        friends = await self._list_known_friends(
+            character_id=character_id,
+            conversation_id=conversation_id,
+        )
+        timeline = await self.list_timeline(
+            character_id=character_id,
+            conversation_id=conversation_id,
+            limit=20,
+        )
+        timeline_entries: list[dict[str, Any]] = [
+            {
+                "happened_at": _ensure_utc(item.happened_at).isoformat(),
+                "title": item.title,
+                "content": item.content,
+                "participants": item.participants or [],
+            }
+            for item in timeline
+        ]
+        persona = _normalize_text(profile.system_prompt) or profile.name
+        return build_story_generation_messages(
+            character_name=profile.name,
+            persona=persona,
+            traits_summary=_build_traits_summary(profile),
+            friends=friends,
+            timeline_entries=timeline_entries,
+            gap_start=gap_window.gap_start_at.isoformat(),
+            gap_end=gap_window.gap_end_at.isoformat(),
+            trust_level=trust_level,
+            interest_level=interest_level,
+            max_events=DEFAULT_GENERATION_MAX_EVENTS,
+        )
+
+    async def _read_trust_interest(self, character_id: str) -> tuple[float, float]:
+        """Read trust/interest without mutating mood state.
+
+        Uses a direct DB read to avoid side effects (decay writes) from
+        MoodService.read_state(). Missing state falls back to neutral defaults.
+        """
+        state = await self._session.get(MoodState, character_id)
+        if state is None:
+            return (DEFAULT_TRUST_LEVEL, DEFAULT_INTEREST_LEVEL)
+        return (float(state.trust), float(state.interest))
+
+    async def _list_known_friends(
+        self,
+        *,
+        character_id: str,
+        conversation_id: str,
+    ) -> list[str]:
+        """Return active friend names from memory facts for prompt grounding."""
+        stmt = (
+            select(MemoryFact.subject_name)
+            .where(
+                MemoryFact.character_id == character_id,
+                MemoryFact.conversation_id == conversation_id,
+                MemoryFact.subject_type == MemorySubjectType.FRIEND,
+                MemoryFact.is_active.is_(True),
+            )
+            .order_by(MemoryFact.last_seen_at.desc(), MemoryFact.updated_at.desc())
+            .limit(50)
+        )
+        result = await self._session.scalars(stmt)
+        names: list[str] = []
+        seen: set[str] = set()
+        for raw in result.all():
+            name = _normalize_text(raw)
+            if not name:
+                continue
+            key = name.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            names.append(name)
+        return names
+
+    def _parse_generation_payload(
+        self,
+        payload: str | Mapping[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Parse strict JSON generation payload and return raw event dicts.
+
+        Raises ValueError when the payload is invalid JSON or has invalid shape.
+        """
+        data = _coerce_json_object(payload)
+        raw_events = data.get("events")
+        if not isinstance(raw_events, list):
+            raise ValueError("generation payload missing 'events' list")
+        items: list[dict[str, Any]] = []
+        for item in raw_events:
+            if isinstance(item, Mapping):
+                items.append(dict(item))
+        return items
+
+    def _build_story_events(
+        self,
+        candidates: Sequence[Mapping[str, Any]],
+        *,
+        character_id: str,
+        conversation_id: str,
+        gap_window: StoryGapWindow,
+    ) -> list[StoryEvent]:
+        """Validate generation candidates and build StoryEvent rows.
+
+        Invalid candidates are skipped. Only valid rows are returned; callers
+        persist the returned rows.
+        """
+        valid: list[StoryEvent] = []
+        for candidate in candidates:
+            event = self._candidate_to_story_event(
+                candidate,
+                character_id=character_id,
+                conversation_id=conversation_id,
+                gap_window=gap_window,
+            )
+            if event is not None:
+                valid.append(event)
+        return valid
+
+    def _candidate_to_story_event(
+        self,
+        candidate: Mapping[str, Any],
+        *,
+        character_id: str,
+        conversation_id: str,
+        gap_window: StoryGapWindow,
+    ) -> StoryEvent | None:
+        """Convert one candidate dict into a valid StoryEvent or None."""
+        happened_at = _parse_iso_datetime(candidate.get("happened_at"))
+        title = _normalize_text(candidate.get("title"))
+        content = _normalize_text(candidate.get("content"))
+        if happened_at is None or not title or not content:
+            return None
+
+        clamped = _clamp_happened_at(
+            happened_at,
+            gap_start_at=gap_window.gap_start_at,
+            gap_end_at=gap_window.gap_end_at,
+        )
+        if clamped is None:
+            return None
+
+        participants = _normalize_participants(candidate.get("participants"))
+        is_intimate = bool(candidate.get("is_intimate", False))
+        mood_hint = _normalize_text(candidate.get("mood_hint"))
+        mood_effect_summary = mood_hint or None
+
+        return StoryEvent(
+            character_id=character_id,
+            conversation_id=conversation_id,
+            happened_at=clamped,
+            gap_start_at=_ensure_utc(gap_window.gap_start_at),
+            gap_end_at=_ensure_utc(gap_window.gap_end_at),
+            title=title,
+            content=content,
+            is_fiction=True,
+            participants=participants or None,
+            mood_effect_summary=mood_effect_summary,
+            contradiction_note=None,
+            is_intimate=is_intimate,
+            source_kind="generated_gap_event",
         )
 
     @staticmethod
     def _clamp_limit(limit: int) -> int:
-        """Clamp timeline query limit to supported bounds."""
+        """Clamp list limit to a safe range."""
         if limit < 1:
             return 1
-        return min(limit, MAX_STORY_LIST_LIMIT)
+        if limit > MAX_STORY_LIST_LIMIT:
+            return MAX_STORY_LIST_LIMIT
+        return limit
