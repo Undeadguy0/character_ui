@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from app.models.memory import ConversationSummary, MemoryFact
+from app.models.memory import ConversationSummary, MemoryFact, MemorySubjectType
 from app.models.message import (
     DEFAULT_CONVERSATION_ID,
     Message,
@@ -310,3 +310,105 @@ async def test_extract_store_use_flow_includes_relevant_fact_not_full_history(
         msg for msg in last_prompt if str(msg.get("role", "")) != "system"
     ]
     assert len(non_system_messages) <= 11
+
+
+async def test_memory_extraction_failure_does_not_block_reply_or_corrupt_memory(
+    client: AsyncClient,
+    fake_llm: FakeLLMClient,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """T020/US2: memory LLM failure must not block reply or corrupt facts.
+
+    Scenario:
+    - Seed one valid active memory fact.
+    - Force memory extraction/summarization generate_chat call to fail with a
+      timeout-like error (exception path). Invalid JSON/500-like failures are
+      handled by the same safe no-op memory path.
+    - Send a normal chat message through the API.
+
+    Expected:
+    - Reply SSE completes (reply_completed present), no 500.
+    - Seeded memory fact remains unchanged (not corrupted/deleted/overwritten).
+    """
+    now = datetime.now(UTC)
+    seeded_fact_id = "fact-seeded-t020"
+    async with session_factory() as session:
+        session.add(
+            MemoryFact(
+                id=seeded_fact_id,
+                character_id=DEFAULT_CHARACTER_ID,
+                conversation_id=DEFAULT_CONVERSATION_ID,
+                subject_type=MemorySubjectType.USER,
+                subject_name="Алексей",
+                fact_key="favorite_color",
+                content="Любимый цвет пользователя: синий",
+                importance=0.9,
+                confidence=0.95,
+                source_message_id=None,
+                is_active=True,
+                created_at=now,
+                updated_at=now,
+                last_seen_at=now,
+            )
+        )
+        await session.commit()
+
+    # Main reply generation still works.
+    fake_llm.chunks = ["Отлично, я тебя понял."]
+
+    # Memory post-processing fails (timeout-like). MemoryService must swallow it.
+    async def _failing_generate_chat(
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        model: str | None = None,
+    ) -> str:
+        del messages, model
+        raise TimeoutError("memory extraction timed out")
+
+    fake_llm.generate_chat = _failing_generate_chat  # type: ignore[attr-defined]
+
+    create_response = await client.post(
+        "/api/chat/messages",
+        json={"content": "Напомни, что ты обо мне знаешь?"},
+    )
+    assert create_response.status_code == 201
+    user_message_id = str(create_response.json()["message"]["id"])
+
+    body = await _read_sse_body(client, user_message_id)
+    events = _parse_sse_events(body)
+    event_names = [name for name, _ in events]
+
+    assert "reply_completed" in event_names, event_names
+    assert "reply_failed" not in event_names, event_names
+    completed = next(payload for name, payload in events if name == "reply_completed")
+    assert completed["content"] == "Отлично, я тебя понял."
+
+    # Give background memory task a chance to run and (safely) fail.
+    await wait_for_background_tasks(timeout=2.0)
+
+    async with session_factory() as session:
+        result = await session.scalars(
+            select(MemoryFact).where(MemoryFact.character_id == DEFAULT_CHARACTER_ID)
+        )
+        facts = list(result.all())
+
+    assert len(facts) == 1
+    fact = facts[0]
+    assert fact.id == seeded_fact_id
+    assert fact.is_active is True
+    assert fact.subject_type == MemorySubjectType.USER
+    assert fact.subject_name == "Алексей"
+    assert fact.fact_key == "favorite_color"
+    assert fact.content == "Любимый цвет пользователя: синий"
+    assert fact.importance == 0.9
+    assert fact.confidence == 0.95
+    assert fact.source_message_id is None
+
+    def _as_utc(value: datetime) -> datetime:
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
+
+    assert _as_utc(fact.created_at) == _as_utc(now)
+    assert _as_utc(fact.updated_at) == _as_utc(now)
+    assert _as_utc(fact.last_seen_at) == _as_utc(now)

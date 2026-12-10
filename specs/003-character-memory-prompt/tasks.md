@@ -78,15 +78,15 @@ description: "Task list for feature 003-character-memory-prompt"
 
 ### Tests for User Story 2
 
-- [ ] T019 [P] [US2] Add unit tests for dedupe (same subject_type/normalized subject_name/fact_key) and superseded-fact update behavior in backend/tests/unit/test_memory_service.py
-- [ ] T020 [P] [US2] Add integration test proving extraction/summarization failure (timeout/500/invalid JSON) does not block reply and does not corrupt existing memory in backend/tests/integration/test_memory_flow.py
-- [ ] T021 [P] [US2] Add integration regression assertion that memory background processing does not delay visible reply path (post-reply hook off-path) in backend/tests/integration/test_chat_sse.py
+- [X] T019 [P] [US2] Add unit tests for dedupe (same subject_type/normalized subject_name/fact_key) and superseded-fact update behavior in backend/tests/unit/test_memory_service.py
+- [X] T020 [P] [US2] Add integration test proving extraction/summarization failure (timeout/500/invalid JSON) does not block reply and does not corrupt existing memory in backend/tests/integration/test_memory_flow.py
+- [X] T021 [P] [US2] Add integration regression assertion that memory background processing does not delay visible reply path (post-reply hook off-path) in backend/tests/integration/test_chat_sse.py
 
 ### Implementation for User Story 2
 
-- [ ] T022 [US2] Implement dedupe/upsert rules in backend/app/services/memory_service.py for active uniqueness key (`character_id`, `conversation_id`, `subject_type`, normalized `subject_name`, `fact_key`): update existing active row (`content`, `importance`, `confidence`, `source_message_id`, `updated_at`, `last_seen_at`) instead of creating duplicates
-- [ ] T023 [US2] Harden memory failure isolation in backend/app/services/memory_service.py and backend/app/services/chat_service.py: catch extraction/summary exceptions, log without secrets, keep existing facts/summary unchanged, and never await memory work inside `_stream_reply_events`
-- [ ] T024 [US2] Add safe handling for ambiguous/empty extraction results in backend/app/services/memory_service.py (skip uncertain subject attribution; no-op when no important facts; do not create empty/invalid records)
+- [X] T022 [US2] Implement dedupe/upsert rules in backend/app/services/memory_service.py for active uniqueness key (`character_id`, `conversation_id`, `subject_type`, normalized `subject_name`, `fact_key`): update existing active row (`content`, `importance`, `confidence`, `source_message_id`, `updated_at`, `last_seen_at`) instead of creating duplicates
+- [X] T023 [US2] Harden memory failure isolation in backend/app/services/memory_service.py and backend/app/services/chat_service.py: catch extraction/summary exceptions, log without secrets, keep existing facts/summary unchanged, and never await memory work inside `_stream_reply_events`
+- [X] T024 [US2] Add safe handling for ambiguous/empty extraction results in backend/app/services/memory_service.py (skip uncertain subject attribution; no-op when no important facts; do not create empty/invalid records)
 
 **Checkpoint**: User Story 2 is independently functional - memory stays clean and cannot break chat
 

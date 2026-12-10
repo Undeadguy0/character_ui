@@ -12,6 +12,8 @@ from app.services.memory_service import (
     FactExtractionResult,
     MemoryService,
 )
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.conftest import make_fact_extraction_payload, make_memory_fact_item
 
@@ -467,3 +469,279 @@ class TestSelectRelevantFacts:
         )
 
         assert selected == []
+
+
+class FakeMemoryLLMClient:
+    """Minimal LLM client for memory-service unit tests.
+
+    Provides ``generate_chat`` so MemoryService uses the direct completion path.
+    """
+
+    def __init__(self, responses: list[str]) -> None:
+        self._responses = list(responses)
+        self.calls: list[list[dict[str, object]]] = []
+
+    async def generate_chat(
+        self,
+        messages: list[dict[str, object]],
+        *,
+        model: str | None = None,
+    ) -> str:
+        del model
+        self.calls.append([dict(item) for item in messages])
+        if not self._responses:
+            raise AssertionError("FakeMemoryLLMClient has no more responses")
+        return self._responses.pop(0)
+
+
+class TestUpsertFactDedupeAndSuperseded:
+    """Tests for MemoryService.upsert_fact dedupe/update semantics (US2/T019)."""
+
+    @pytest.mark.asyncio
+    async def test_dedupe_same_subject_type_normalized_name_and_fact_key(
+        self,
+        db_session: AsyncSession,
+    ) -> None:
+        service = MemoryService()
+        now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+        later = now + timedelta(minutes=5)
+
+        first = ExtractedFactCandidate(
+            subject_type=MemorySubjectType.USER,
+            subject_name="  Алексей  ",
+            fact_key="Favorite-Color",
+            content="Любит синий цвет",
+            importance=0.8,
+            confidence=0.9,
+        )
+        duplicate = ExtractedFactCandidate(
+            subject_type=MemorySubjectType.USER,
+            subject_name="Алексей",
+            fact_key="favorite_color",
+            content="Любит синий цвет",
+            importance=0.7,
+            confidence=0.8,
+        )
+
+        created = await service.upsert_fact(
+            db_session,
+            character_id="char-1",
+            conversation_id="default",
+            candidate=first,
+            source_message_id="msg-1",
+            now=now,
+        )
+        await db_session.commit()
+
+        updated = await service.upsert_fact(
+            db_session,
+            character_id="char-1",
+            conversation_id="default",
+            candidate=duplicate,
+            source_message_id="msg-2",
+            now=later,
+        )
+        await db_session.commit()
+
+        assert created is not None
+        assert updated is not None
+        assert updated.id == created.id
+
+        count = await db_session.scalar(select(func.count()).select_from(MemoryFact))
+        assert count == 1
+
+        stored = (await db_session.scalars(select(MemoryFact))).one()
+        assert stored.subject_type is MemorySubjectType.USER
+        assert stored.subject_name == "Алексей"
+        assert stored.fact_key == "favorite_color"
+        assert stored.is_active is True
+
+    @pytest.mark.asyncio
+    async def test_superseded_fact_updates_existing_active_row(
+        self,
+        db_session: AsyncSession,
+    ) -> None:
+        service = MemoryService()
+        created_at = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+        updated_at = datetime(2026, 12, 10, 12, 30, tzinfo=UTC)
+
+        original = ExtractedFactCandidate(
+            subject_type=MemorySubjectType.USER,
+            subject_name="Алексей",
+            fact_key="city",
+            content="Живет в Москве",
+            importance=0.6,
+            confidence=0.7,
+        )
+        superseding = ExtractedFactCandidate(
+            subject_type=MemorySubjectType.USER,
+            subject_name=" Алексей ",
+            fact_key="city",
+            content="Живет в Калининграде",
+            importance=0.95,
+            confidence=0.99,
+        )
+
+        first = await service.upsert_fact(
+            db_session,
+            character_id="char-1",
+            conversation_id="default",
+            candidate=original,
+            source_message_id="msg-old",
+            now=created_at,
+        )
+        await db_session.commit()
+        assert first is not None
+        original_id = first.id
+        original_created_at = first.created_at
+
+        second = await service.upsert_fact(
+            db_session,
+            character_id="char-1",
+            conversation_id="default",
+            candidate=superseding,
+            source_message_id="msg-new",
+            now=updated_at,
+        )
+        await db_session.commit()
+
+        assert second is not None
+        assert second.id == original_id
+
+        facts = (await db_session.scalars(select(MemoryFact))).all()
+        assert len(facts) == 1
+
+        stored = facts[0]
+        assert stored.id == original_id
+        assert stored.content == "Живет в Калининграде"
+        assert stored.importance == pytest.approx(0.95)
+        assert stored.confidence == pytest.approx(0.99)
+        assert stored.source_message_id == "msg-new"
+        assert stored.is_active is True
+        assert stored.created_at == original_created_at
+
+        stored_updated_at = stored.updated_at
+        stored_last_seen_at = stored.last_seen_at
+        if stored_updated_at.tzinfo is None:
+            stored_updated_at = stored_updated_at.replace(tzinfo=UTC)
+        if stored_last_seen_at.tzinfo is None:
+            stored_last_seen_at = stored_last_seen_at.replace(tzinfo=UTC)
+        assert stored_updated_at == updated_at
+        assert stored_last_seen_at == updated_at
+
+    @pytest.mark.asyncio
+    async def test_different_fact_key_creates_separate_record(
+        self,
+        db_session: AsyncSession,
+    ) -> None:
+        service = MemoryService()
+        now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+
+        city = ExtractedFactCandidate(
+            subject_type=MemorySubjectType.USER,
+            subject_name="Алексей",
+            fact_key="city",
+            content="Живет в Калининграде",
+            importance=0.8,
+            confidence=0.9,
+        )
+        hobby = ExtractedFactCandidate(
+            subject_type=MemorySubjectType.USER,
+            subject_name="Алексей",
+            fact_key="hobby",
+            content="Любит гитару",
+            importance=0.7,
+            confidence=0.9,
+        )
+
+        await service.upsert_fact(
+            db_session,
+            character_id="char-1",
+            conversation_id="default",
+            candidate=city,
+            source_message_id="msg-1",
+            now=now,
+        )
+        await service.upsert_fact(
+            db_session,
+            character_id="char-1",
+            conversation_id="default",
+            candidate=hobby,
+            source_message_id="msg-1",
+            now=now,
+        )
+        await db_session.commit()
+
+        count = await db_session.scalar(select(func.count()).select_from(MemoryFact))
+        assert count == 2
+
+    @pytest.mark.asyncio
+    async def test_process_completed_exchange_updates_fact_without_duplicate(
+        self,
+        db_session: AsyncSession,
+    ) -> None:
+        """process_completed_exchange should upsert extracted facts (no duplicates)."""
+        extraction_payload_first = (
+            '{"facts":[{"subject_type":"user","subject_name":"Алексей","fact_key":"city",'
+            '"content":"Живет в Москве","importance":0.8,"confidence":0.9}]}'
+        )
+        extraction_payload_second = (
+            '{"facts":[{"subject_type":"user","subject_name":"Алексей","fact_key":"city",'
+            '"content":"Живет в Калининграде","importance":0.9,"confidence":0.95}]}'
+        )
+        summary_payload = '{"summary_text":"Пользователь сообщил город проживания."}'
+
+        now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
+        later = now + timedelta(minutes=10)
+
+        service = MemoryService(
+            llm_client=FakeMemoryLLMClient([extraction_payload_first, summary_payload])
+        )
+        await service.process_completed_exchange(
+            db_session,
+            character_id="char-1",
+            conversation_id="default",
+            user_message_id="msg-1",
+            user_message="Я живу в Москве.",
+            character_reply="Понял, запомнил.",
+            now=now,
+        )
+
+        service_second = MemoryService(
+            llm_client=FakeMemoryLLMClient([extraction_payload_second, summary_payload])
+        )
+        await service_second.process_completed_exchange(
+            db_session,
+            character_id="char-1",
+            conversation_id="default",
+            user_message_id="msg-2",
+            user_message="Я переехал в Калининград.",
+            character_reply="Ого, новое место!",
+            now=later,
+        )
+
+        facts = (
+            await db_session.scalars(
+                select(MemoryFact).where(MemoryFact.character_id == "char-1")
+            )
+        ).all()
+        assert len(facts) == 1
+
+        stored = facts[0]
+        assert stored.subject_type is MemorySubjectType.USER
+        assert stored.subject_name == "Алексей"
+        assert stored.fact_key == "city"
+        assert stored.content == "Живет в Калининграде"
+        assert stored.importance == pytest.approx(0.9)
+        assert stored.confidence == pytest.approx(0.95)
+        assert stored.source_message_id == "msg-2"
+        assert stored.is_active is True
+
+        last_seen_at = stored.last_seen_at
+        updated_at = stored.updated_at
+        if last_seen_at.tzinfo is None:
+            last_seen_at = last_seen_at.replace(tzinfo=UTC)
+        if updated_at.tzinfo is None:
+            updated_at = updated_at.replace(tzinfo=UTC)
+        assert last_seen_at == later
+        assert updated_at == later

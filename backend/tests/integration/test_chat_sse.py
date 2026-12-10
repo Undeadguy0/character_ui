@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
+import pytest
+from app.services.chat_service import ChatService
 from httpx import AsyncClient
 
 from tests.conftest import FakeLLMClient
@@ -224,3 +227,62 @@ async def test_retry_same_message_no_duplicate_user_message(
     assert len(completed_replies) == 1
     assert completed_replies[0]["content"] == expected
     assert completed_replies[0]["reply_to_message_id"] == message_id
+
+
+async def test_memory_background_processing_does_not_delay_reply_stream(
+    client: AsyncClient,
+    fake_llm: FakeLLMClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Memory post-processing must not block visible SSE reply (FR-011/T021)."""
+    fake_llm.chunks = ["Ответ ", "готов"]
+    expected_content = "".join(fake_llm.chunks)
+
+    memory_started = asyncio.Event()
+    allow_memory_finish = asyncio.Event()
+    memory_finished = asyncio.Event()
+    call_count = 0
+    captured: dict[str, Any] = {}
+
+    async def slow_memory_processing(self: ChatService, **kwargs: Any) -> None:
+        nonlocal call_count
+        call_count += 1
+        captured.update(kwargs)
+        memory_started.set()
+        await allow_memory_finish.wait()
+        memory_finished.set()
+
+    monkeypatch.setattr(
+        ChatService,
+        "_run_memory_processing_task",
+        slow_memory_processing,
+    )
+
+    create_response = await client.post(
+        "/api/chat/messages",
+        json={"content": "Привет, запомни меня"},
+    )
+    assert create_response.status_code == 201
+    message_id = create_response.json()["message"]["id"]
+
+    body = await _read_sse_body(client, message_id)
+    events = _parse_sse_events(body)
+    event_names = [name for name, _ in events]
+
+    # The visible reply path completed before slow memory processing finished.
+    assert event_names[0] == "reply_started"
+    assert event_names[-1] == "reply_completed"
+    assert events[-1][1]["content"] == expected_content
+    assert events[-1][1]["message_id"] == message_id
+
+    # The post-reply hook was scheduled, but it is still blocked off-path.
+    await asyncio.wait_for(memory_started.wait(), timeout=1.0)
+    assert call_count == 1
+    assert not memory_finished.is_set()
+    assert captured["user_message_id"] == message_id
+    assert captured["user_message"] == "Привет, запомни меня"
+    assert captured["character_reply"] == expected_content
+
+    # Unblock background task so the test leaves no pending work behind.
+    allow_memory_finish.set()
+    await asyncio.wait_for(memory_finished.wait(), timeout=1.0)
