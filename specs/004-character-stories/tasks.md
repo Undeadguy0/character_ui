@@ -95,9 +95,9 @@
 
 ### Implementation
 
-- [ ] T015 [US2] Extend `StoryService` in `backend/app/services/story_service.py` to evaluate each stored life event with `SafeEmotionEvaluator.evaluate(EvaluationInput(source="life_event", text=..., context=..., mood_snapshot=...))` and apply via `MoodService.record_evaluation(..., source_type=EmotionSourceType.LIFE_EVENT, message_id=None, reason="Событие: <title>")`; on evaluator failure follow no-mood-change behavior and keep valid event.
-- [ ] T016 [US2] Add fail-safe boundaries in `backend/app/services/story_service.py` for generation timeout/invalid JSON, checker failure, and evaluator failure: no broken/contradictory timeline entry persisted, no invented mood change, return structured skipped/failed-safe result for caller.
-- [ ] T017 [US2] Ensure chat path in `backend/app/services/chat_service.py` treats story-step errors as non-fatal (reply still generated) and does not duplicate user-visible assessment warnings except existing evaluator-warning semantics.
+- [X] T015 [US2] Extend `StoryService` in `backend/app/services/story_service.py` to evaluate each stored life event with `SafeEmotionEvaluator.evaluate(EvaluationInput(source="life_event", text=..., context=..., mood_snapshot=...))` and apply via `MoodService.record_evaluation(..., source_type=EmotionSourceType.LIFE_EVENT, message_id=None, reason="Событие: <title>")`; on evaluator failure follow no-mood-change behavior and keep valid event.
+- [X] T016 [US2] Add fail-safe boundaries in `backend/app/services/story_service.py` for generation timeout/invalid JSON, checker failure, and evaluator failure: no broken/contradictory timeline entry persisted, no invented mood change, return structured skipped/failed-safe result for caller.
+- [X] T017 [US2] Ensure chat path in `backend/app/services/chat_service.py` treats story-step errors as non-fatal (reply still generated) and does not duplicate user-visible assessment warnings except existing evaluator-warning semantics.
 - [ ] T018 [P] [US2] Add integration failure-safety test in `backend/tests/integration/test_story_failure_safe.py` covering generation failure, consistency-check failure/invalid JSON, and evaluator failure; assert chat reply continues and no broken timeline row/mood invention occurs per `specs/004-character-stories/spec.md` US2.
 
 **Checkpoint**: US2 safety guarantees hold under failure injection.

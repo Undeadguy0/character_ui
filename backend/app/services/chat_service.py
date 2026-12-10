@@ -216,6 +216,14 @@ class ChatService:
         try:
             # Decay / evaluate / persist mood before prompt assembly (FR-010).
             prompt_messages = await self._prepare_reply_prompt(user_message)
+            # Story-step failures are handled fail-safe but may roll back the
+            # shared session; refresh the pending reply before streaming/persist.
+            try:
+                await self._session.refresh(reply)
+            except Exception:
+                logger.exception(
+                    "Failed to refresh pending reply after prompt preparation"
+                )
 
             yield sse.reply_started(
                 message_id=user_message.id,
@@ -305,19 +313,24 @@ class ChatService:
         The story step must never block chat reply generation (FR-014). Any
         generation/check/evaluation/timeout failure is logged and collapsed to an
         empty timeline context for this prompt.
+
+        Story evaluator/generation failures are contained here and must not set
+        user-message assessment-unavailable warning state.
         """
         story_service = self._get_story_service()
         if story_service is None:
             return []
 
+        conversation_id = user_message.conversation_id
+        user_message_id = user_message.id
         now = datetime.now(UTC)
         try:
             await asyncio.wait_for(
                 story_service.generate_for_gap(
                     character_id=DEFAULT_CHARACTER_ID,
-                    conversation_id=user_message.conversation_id,
+                    conversation_id=conversation_id,
                     now=now,
-                    exclude_message_id=user_message.id,
+                    exclude_message_id=user_message_id,
                 ),
                 timeout=STORY_GAP_TIMEOUT_SECONDS,
             )
@@ -325,30 +338,24 @@ class ChatService:
             logger.warning(
                 "Story gap generation timed out; continuing without new stories "
                 "(conversation_id=%s, user_message_id=%s)",
-                user_message.conversation_id,
-                user_message.id,
+                conversation_id,
+                user_message_id,
             )
-            try:
-                await self._session.rollback()
-            except Exception:
-                logger.exception("Story timeout rollback failed")
+            await self._rollback_after_story_step_failure(user_message)
         except Exception:
             logger.exception(
                 "Story gap generation failed; continuing without new stories "
                 "(conversation_id=%s, user_message_id=%s)",
-                user_message.conversation_id,
-                user_message.id,
+                conversation_id,
+                user_message_id,
             )
-            try:
-                await self._session.rollback()
-            except Exception:
-                logger.exception("Story failure rollback failed")
+            await self._rollback_after_story_step_failure(user_message)
 
         try:
             timeline_entries: list[object] = list(
                 await story_service.list_timeline(
                     character_id=DEFAULT_CHARACTER_ID,
-                    conversation_id=user_message.conversation_id,
+                    conversation_id=conversation_id,
                     limit=STORY_PROMPT_TIMELINE_LIMIT,
                 )
             )
@@ -357,14 +364,31 @@ class ChatService:
             logger.exception(
                 "Story timeline load failed; continuing without story context "
                 "(conversation_id=%s, user_message_id=%s)",
-                user_message.conversation_id,
-                user_message.id,
+                conversation_id,
+                user_message_id,
             )
-            try:
-                await self._session.rollback()
-            except Exception:
-                logger.exception("Story timeline rollback failed")
+            await self._rollback_after_story_step_failure(user_message)
             return []
+
+    async def _rollback_after_story_step_failure(
+        self,
+        user_message: MessageModel,
+    ) -> None:
+        """Rollback a dirty session after story-step failure and keep ORM usable.
+
+        The shared async session may contain a failed transaction or expired
+        objects after a story error. Rollback keeps the failure non-fatal, and
+        refreshing the user message prevents MissingGreenlet on later access.
+        """
+        try:
+            await self._session.rollback()
+        except Exception:
+            logger.exception("Story step rollback failed")
+            return
+        try:
+            await self._session.refresh(user_message)
+        except Exception:
+            logger.exception("Failed to refresh user message after story rollback")
 
     async def _prepare_reply_prompt(
         self,

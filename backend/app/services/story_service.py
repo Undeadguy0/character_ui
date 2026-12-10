@@ -16,12 +16,15 @@ from typing import Any, Protocol
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.evaluator.base import EvaluationInput
 from app.llm.prompts import build_story_generation_messages
 from app.models.character import DEFAULT_CHARACTER_ID, CharacterProfile
+from app.models.emotion_log import EmotionSourceType
 from app.models.memory import MemoryFact, MemorySubjectType
 from app.models.message import DEFAULT_CONVERSATION_ID, Message, MessageRole
 from app.models.mood import MoodState
 from app.models.story import StoryEvent
+from app.services.mood_service import mood_vector_from_state
 
 logger = logging.getLogger(__name__)
 
@@ -368,6 +371,39 @@ class StoryService:
         Idempotency is enforced by checking for an already-processed gap before
         calling the LLM.
         """
+        try:
+            return await self._generate_for_gap_impl(
+                character_id=character_id,
+                conversation_id=conversation_id,
+                now=now,
+                exclude_message_id=exclude_message_id,
+                min_gap=min_gap,
+            )
+        except Exception:
+            # T016: unexpected errors must not leak broken state or exceptions.
+            logger.warning(
+                "Story generation step failed safely "
+                "(character_id=%s, conversation_id=%s)",
+                character_id,
+                conversation_id,
+                exc_info=True,
+            )
+            return StoryGenerationResult(
+                created=0,
+                skipped_reason="generation_failed",
+                items=[],
+            )
+
+    async def _generate_for_gap_impl(
+        self,
+        *,
+        character_id: str,
+        conversation_id: str,
+        now: datetime | None,
+        exclude_message_id: str | None,
+        min_gap: timedelta,
+    ) -> StoryGenerationResult:
+        """Internal gap-generation flow. Callers wrap this for fail-safe."""
         moment = _ensure_utc(now or datetime.now(UTC))
         anchor = await self.get_gap_anchor(
             conversation_id=conversation_id,
@@ -490,13 +526,180 @@ class StoryService:
         for item in valid_items:
             await self._session.refresh(item)
 
+        # T015: evaluate mood impact per stored event. Failures are isolated so a
+        # valid timeline entry is never rolled back and no mood is invented.
+        await self._apply_mood_impact_for_events(
+            valid_items,
+            profile=profile,
+            character_id=character_id,
+            gap_window=gap_window,
+            now=moment,
+        )
+
         return StoryGenerationResult(
             created=len(valid_items),
             skipped_reason=None,
             items=valid_items,
         )
 
+    async def _apply_mood_impact_for_events(
+        self,
+        events: Sequence[StoryEvent],
+        *,
+        profile: CharacterProfile,
+        character_id: str,
+        gap_window: StoryGapWindow,
+        now: datetime,
+    ) -> None:
+        """Evaluate and apply mood impact for stored life events (T015).
 
+        Evaluator failure is fail-safe: no mood change, no journal row, event kept.
+        Any unexpected per-event error is logged and skipped so other events can
+        still be evaluated and the stored timeline remains intact.
+        """
+        if not events:
+            return
+
+        try:
+            state = await self._mood_service.get_or_create_state(
+                character_id,
+                now=now,
+            )
+        except Exception:
+            logger.warning(
+                "Story mood impact skipped: could not load mood state "
+                "(character_id=%s)",
+                character_id,
+                exc_info=True,
+            )
+            return
+
+        for event in events:
+            try:
+                await self._apply_mood_impact_for_event(
+                    event,
+                    state=state,
+                    profile=profile,
+                    gap_window=gap_window,
+                    now=now,
+                )
+            except Exception:
+                logger.warning(
+                    "Story mood impact failed for event; event kept without mood "
+                    "change (character_id=%s, event_id=%s)",
+                    character_id,
+                    getattr(event, "id", None),
+                    exc_info=True,
+                )
+
+    async def _apply_mood_impact_for_event(
+        self,
+        event: StoryEvent,
+        *,
+        state: MoodState,
+        profile: CharacterProfile,
+        gap_window: StoryGapWindow,
+        now: datetime,
+    ) -> None:
+        """Evaluate one stored event and apply mood change when safe."""
+        context = self._build_life_event_context(event=event, gap_window=gap_window)
+        mood_snapshot = mood_vector_from_state(state)
+        evaluation_input = EvaluationInput(
+            text=event.content,
+            source="life_event",
+            context=context,
+            mood_snapshot=mood_snapshot,
+        )
+
+        outcome = await self._safe_evaluator.evaluate(evaluation_input)
+        if outcome.failed:
+            # T015/T016: evaluator failure means no invented mood change.
+            logger.warning(
+                "Story mood evaluation unavailable; keeping event without mood "
+                "change (event_id=%s, reason_code=%s)",
+                getattr(event, "id", None),
+                getattr(outcome, "reason_code", None),
+            )
+            return
+
+        result = outcome.result
+        if result is None:
+            logger.warning(
+                "Story mood evaluation returned no result; keeping event without "
+                "mood change (event_id=%s)",
+                getattr(event, "id", None),
+            )
+            return
+
+        await self._mood_service.record_evaluation(
+            state=state,
+            profile=profile,
+            evaluation=result,
+            message_id=None,
+            reason=f"Событие: {event.title}",
+            source_type=EmotionSourceType.LIFE_EVENT,
+            now=now,
+        )
+
+    def _build_life_event_context(
+        self,
+        *,
+        event: StoryEvent,
+        gap_window: StoryGapWindow,
+    ) -> list[str]:
+        """Build compact context for life-event mood evaluation.
+
+        Context is limited to non-secret timeline/gap hints; no prompts/keys.
+        """
+        context: list[str] = [
+            f"gap_start={_ensure_utc(gap_window.gap_start_at).isoformat()}",
+            f"gap_end={_ensure_utc(gap_window.gap_end_at).isoformat()}",
+            f"title={event.title}",
+        ]
+        participants = _normalize_participants(event.participants)
+        if participants:
+            context.append(f"participants={', '.join(participants)}")
+        return context
+
+    def _consistency_check_rejects_on_failure(
+        self,
+        *,
+        raw_payload: str | Mapping[str, Any] | None = None,
+        error: Exception | None = None,
+    ) -> bool:
+        """Fail-safe consistency-check boundary (T016/T019 hook).
+
+        Until the real contradiction checker is wired (T019), callers must not
+        persist a candidate when checker execution/parsing fails. This helper
+        centralizes the "reject on failure" decision so future checker
+        integration cannot accidentally default to accepting bad candidates.
+        """
+        if error is not None:
+            logger.warning(
+                "Story consistency check failed; candidate rejected",
+                exc_info=error,
+            )
+            return True
+        if raw_payload is None:
+            return False
+        try:
+            data = _coerce_json_object(raw_payload)
+        except Exception as exc:
+            logger.warning(
+                "Story consistency check returned invalid JSON; candidate rejected",
+                exc_info=exc,
+            )
+            return True
+        verdict = data.get("safe_to_store")
+        if verdict is False:
+            return True
+        if verdict is True:
+            return False
+        # Unknown/missing verdict is fail-safe.
+        logger.warning(
+            "Story consistency check verdict missing/invalid; candidate rejected"
+        )
+        return True
     async def _load_generation_context(
         self,
         *,
