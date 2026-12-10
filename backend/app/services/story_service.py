@@ -17,7 +17,10 @@ from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.evaluator.base import EvaluationInput
-from app.llm.prompts import build_story_generation_messages
+from app.llm.prompts import (
+    build_story_contradiction_check_messages,
+    build_story_generation_messages,
+)
 from app.models.character import DEFAULT_CHARACTER_ID, CharacterProfile
 from app.models.emotion_log import EmotionSourceType
 from app.models.memory import MemoryFact, MemorySubjectType
@@ -35,6 +38,10 @@ MAX_STORY_LIST_LIMIT = 200
 DEFAULT_GENERATION_MAX_EVENTS = 3
 DEFAULT_TRUST_LEVEL = 0.5
 DEFAULT_INTEREST_LEVEL = 0.5
+LOW_TRUST_DISCLOSURE_THRESHOLD = 0.40
+HIGH_TRUST_DISCLOSURE_THRESHOLD = 0.70
+LOW_INTEREST_INITIATIVE_THRESHOLD = 0.40
+HIGH_INTEREST_INITIATIVE_THRESHOLD = 0.70
 # Allowed leeway when accepting/clamping model-provided happened_at values.
 HAPPENED_AT_WINDOW_LEEWAY = timedelta(minutes=5)
 
@@ -158,6 +165,95 @@ def _normalize_participants(value: Any) -> list[str]:
         return names
     return []
 
+
+def _normalize_participant_names_against_known(
+    participants: Sequence[str],
+    *,
+    known_friends: Sequence[str],
+) -> list[str]:
+    """Normalize participant names against known relationships.
+
+    Known friends are canonicalized by case-insensitive match so the same person
+    does not appear under drifted spelling/case. Unknown names are preserved as
+    non-conflicting mentions (they may be generic or newly introduced safely), but
+    duplicates are removed.
+    """
+    canonical_by_key: dict[str, str] = {}
+    for friend in known_friends:
+        name = _normalize_text(friend)
+        if not name:
+            continue
+        canonical_by_key.setdefault(name.casefold(), name)
+
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for raw in participants:
+        name = _normalize_text(raw)
+        if not name:
+            continue
+        canonical = canonical_by_key.get(name.casefold(), name)
+        key = canonical.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append(canonical)
+    return normalized
+
+
+def _build_story_disclosure_instruction(
+    *,
+    trust_level: float,
+    interest_level: float,
+    has_shareable_events: bool,
+) -> str:
+    """Build a short Russian instruction for prompt rendering (T021)."""
+    if not has_shareable_events:
+        if trust_level < LOW_TRUST_DISCLOSURE_THRESHOLD:
+            return (
+                "Личных историй для раскрытия сейчас нет. Не выдумывай личные "
+                "подробности и не поднимай интимные темы."
+            )
+        if interest_level < LOW_INTEREST_INITIATIVE_THRESHOLD:
+            return (
+                "Подходящих личных историй для упоминания сейчас нет. Не поднимай "
+                "личные темы первым без прямого вопроса пользователя."
+            )
+        return "Подходящих личных историй для упоминания сейчас нет."
+
+    if trust_level < LOW_TRUST_DISCLOSURE_THRESHOLD:
+        trust_part = (
+            "Доверие низкое: не делись интимными или слишком личными подробностями, "
+            "даже если они есть в контексте."
+        )
+    elif trust_level >= HIGH_TRUST_DISCLOSURE_THRESHOLD:
+        trust_part = (
+            "Доверие высокое: можно естественно делиться личными подробностями, "
+            "если это уместно."
+        )
+    else:
+        trust_part = (
+            "Доверие среднее: можно делиться только нейтральными личными деталями "
+            "без интимных подробностей."
+        )
+
+    if interest_level < LOW_INTEREST_INITIATIVE_THRESHOLD:
+        interest_part = (
+            "Интерес низкий: не поднимай темы из своей жизни первым, только если "
+            "пользователь спросит."
+        )
+    elif interest_level >= HIGH_INTEREST_INITIATIVE_THRESHOLD:
+        interest_part = (
+            "Интерес высокий: можно мягко первым упомянуть недавнее событие из "
+            "своей жизни, если это к месту."
+        )
+    else:
+        interest_part = (
+            "Интерес средний: упоминай события из своей жизни только когда это "
+            "естественно поддерживает разговор."
+        )
+
+    return f"{trust_part} {interest_part}"
+
 def _build_traits_summary(profile: CharacterProfile) -> str:
     """Build a compact stable-traits summary for story generation grounding.
 
@@ -208,6 +304,16 @@ class StoryGenerationResult:
     created: int = 0
     skipped_reason: str | None = None
     items: list[StoryEvent] = field(default_factory=list)
+
+
+@dataclass(slots=True, frozen=True)
+class _GenerationContext:
+    """Grounding context used for generation and consistency checks."""
+
+    persona: str
+    traits_summary: str
+    friends: list[str]
+    timeline_entries: list[dict[str, Any]]
 
 
 class StoryService:
@@ -355,6 +461,57 @@ class StoryService:
             limit=limit,
         )
 
+    async def get_prompt_timeline_context(
+        self,
+        *,
+        character_id: str = DEFAULT_CHARACTER_ID,
+        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        limit: int = DEFAULT_STORY_LIST_LIMIT,
+        now: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Return timeline context shaped for prompt rendering (T021).
+
+        Applies trust/interest disclosure rules:
+        - trust < 0.40 excludes intimate stories (``is_intimate=true``) from items;
+        - trust >= 0.70 allows intimate/personal stories when available;
+        - middle trust excludes intimate stories as a conservative default.
+        Interest controls proactive life-topic instruction metadata.
+        """
+        _ = now  # Reserved for future recency/decay-aware selection.
+        trust_level, interest_level = await self._read_trust_interest(character_id)
+        timeline = await self.list_timeline(
+            character_id=character_id,
+            conversation_id=conversation_id,
+            limit=limit,
+        )
+
+        allow_intimate = trust_level >= HIGH_TRUST_DISCLOSURE_THRESHOLD
+        items: list[dict[str, Any]] = []
+        for item in timeline:
+            if item.is_intimate and not allow_intimate:
+                continue
+            items.append(
+                {
+                    "happened_at": _ensure_utc(item.happened_at).isoformat(),
+                    "title": item.title,
+                    "content": item.content,
+                    "participants": item.participants or [],
+                    "is_intimate": bool(item.is_intimate),
+                }
+            )
+
+        instruction = _build_story_disclosure_instruction(
+            trust_level=trust_level,
+            interest_level=interest_level,
+            has_shareable_events=bool(items),
+        )
+        return {
+            "items": items,
+            "instruction": instruction,
+            "trust_level": trust_level,
+            "interest_level": interest_level,
+        }
+
     async def generate_for_gap(
         self,
         *,
@@ -451,11 +608,24 @@ class StoryService:
             )
 
         try:
-            messages = await self._load_generation_context(
+            trust_level, interest_level = await self._read_trust_interest(character_id)
+            context = await self._collect_generation_context(
                 character_id=character_id,
                 conversation_id=conversation_id,
-                gap_window=gap_window,
                 profile=profile,
+                trust_level=trust_level,
+            )
+            messages = build_story_generation_messages(
+                character_name=profile.name,
+                persona=context.persona,
+                traits_summary=context.traits_summary,
+                friends=context.friends,
+                timeline_entries=context.timeline_entries,
+                gap_start=gap_window.gap_start_at.isoformat(),
+                gap_end=gap_window.gap_end_at.isoformat(),
+                trust_level=trust_level,
+                interest_level=interest_level,
+                max_events=DEFAULT_GENERATION_MAX_EVENTS,
             )
             raw = await self._llm_client.generate_chat(messages)
         except Exception:
@@ -487,11 +657,13 @@ class StoryService:
                 items=[],
             )
 
-        valid_items = self._build_story_events(
+        valid_items = await self._validate_and_check_candidates(
             candidates,
             character_id=character_id,
             conversation_id=conversation_id,
             gap_window=gap_window,
+            profile=profile,
+            context=context,
         )
 
         if not valid_items:
@@ -667,12 +839,10 @@ class StoryService:
         raw_payload: str | Mapping[str, Any] | None = None,
         error: Exception | None = None,
     ) -> bool:
-        """Fail-safe consistency-check boundary (T016/T019 hook).
+        """Fail-safe consistency-check boundary.
 
-        Until the real contradiction checker is wired (T019), callers must not
-        persist a candidate when checker execution/parsing fails. This helper
-        centralizes the "reject on failure" decision so future checker
-        integration cannot accidentally default to accepting bad candidates.
+        Rejects the candidate when checker execution/parsing fails or when the
+        verdict is missing/uncertain. Unknown outcomes never default to accept.
         """
         if error is not None:
             logger.warning(
@@ -690,16 +860,157 @@ class StoryService:
                 exc_info=exc,
             )
             return True
-        verdict = data.get("safe_to_store")
-        if verdict is False:
-            return True
-        if verdict is True:
-            return False
-        # Unknown/missing verdict is fail-safe.
-        logger.warning(
-            "Story consistency check verdict missing/invalid; candidate rejected"
+        return not self._consistency_verdict_allows_storage(data)
+
+    def _consistency_verdict_allows_storage(
+        self,
+        verdict: Mapping[str, Any],
+    ) -> bool:
+        """Compatibility wrapper; prefer ``_evaluate_consistency_verdict``.
+
+        Kept as a defensive fail-safe helper: returns False for unknown/missing
+        verdicts. Real flow uses ``_evaluate_consistency_verdict``.
+        """
+        accepted, _note = self._evaluate_consistency_verdict(verdict)
+        return accepted
+
+    def _evaluate_consistency_verdict(
+        self,
+        verdict: Mapping[str, Any],
+    ) -> tuple[bool, str | None]:
+        """Evaluate a consistency-check verdict.
+
+        Returns ``(accepted, contradiction_note)``. Fail-safe default is reject.
+        """
+        is_consistent = verdict.get("is_consistent")
+        safe_to_store = verdict.get("safe_to_store")
+        needs_explanation = verdict.get("needs_explanation")
+        explanation = _normalize_text(verdict.get("explanation"))
+        contradiction = _normalize_text(verdict.get("contradiction"))
+
+        # Uncertain/invalid verdict shape => reject.
+        if not isinstance(is_consistent, bool) or not isinstance(safe_to_store, bool):
+            logger.warning(
+                "Story consistency check verdict missing/invalid; candidate rejected"
+            )
+            return (False, None)
+
+        if is_consistent:
+            # Consistent events are accepted. Contradictory safe_to_store=false is
+            # treated as uncertain and rejected fail-safe.
+            if safe_to_store is False:
+                logger.warning(
+                    "Story consistency check inconsistent flags; candidate rejected"
+                )
+                return (False, None)
+            return (True, None)
+
+        # Contradiction path: accept only when explicitly explainable and clear.
+        # safe_to_store must be true only when an explanation is present/clear.
+        explanation_text = explanation or contradiction
+        has_clear_explanation = len(explanation_text) >= 3
+        intentionally_explainable = needs_explanation is True or has_clear_explanation
+        if (
+            intentionally_explainable
+            and safe_to_store is True
+            and has_clear_explanation
+        ):
+            return (True, explanation_text)
+
+        logger.info(
+            "Story consistency check rejected candidate "
+            "(is_consistent=%s, needs_explanation=%s, safe_to_store=%s, "
+            "has_explanation=%s)",
+            is_consistent,
+            needs_explanation,
+            safe_to_store,
+            bool(explanation_text),
         )
-        return True
+        return (False, None)
+
+    async def _check_candidate_consistency(
+        self,
+        *,
+        candidate: Mapping[str, Any],
+        profile: CharacterProfile,
+        context: _GenerationContext,
+    ) -> tuple[bool, str | None]:
+        """Run contradiction check for one candidate before persistence.
+
+        Fail-safe: any checker failure/invalid JSON/uncertain verdict rejects the
+        candidate. Never raises.
+        """
+        try:
+            messages = build_story_contradiction_check_messages(
+                character_name=profile.name,
+                persona=context.persona,
+                traits_summary=context.traits_summary,
+                friends=context.friends,
+                timeline_entries=context.timeline_entries,
+                candidate_event=dict(candidate),
+            )
+            raw = await self._llm_client.generate_chat(messages)
+        except Exception as exc:
+            logger.warning(
+                "Story consistency check call failed; candidate rejected",
+                exc_info=exc,
+            )
+            return (False, None)
+
+        try:
+            verdict = _coerce_json_object(raw)
+        except Exception as exc:
+            logger.warning(
+                "Story consistency check returned invalid JSON; candidate rejected",
+                exc_info=exc,
+            )
+            return (False, None)
+
+        return self._evaluate_consistency_verdict(verdict)
+    async def _collect_generation_context(
+        self,
+        *,
+        character_id: str,
+        conversation_id: str,
+        profile: CharacterProfile,
+        trust_level: float = DEFAULT_TRUST_LEVEL,
+    ) -> _GenerationContext:
+        """Load persisted grounding context for generation/consistency checks."""
+        friends = await self._list_known_friends(
+            character_id=character_id,
+            conversation_id=conversation_id,
+        )
+        timeline = await self.list_timeline(
+            character_id=character_id,
+            conversation_id=conversation_id,
+            limit=20,
+        )
+        allow_intimate = trust_level >= HIGH_TRUST_DISCLOSURE_THRESHOLD
+        timeline_entries: list[dict[str, Any]] = []
+        for item in timeline:
+            if item.is_intimate and not allow_intimate:
+                # T021: low/medium trust excludes intimate stories from prompt context.
+                continue
+            timeline_entries.append(
+                {
+                    "happened_at": _ensure_utc(item.happened_at).isoformat(),
+                    "title": item.title,
+                    "content": item.content,
+                    "participants": _normalize_participant_names_against_known(
+                        _normalize_participants(item.participants),
+                        known_friends=friends,
+                    ),
+                    "is_intimate": bool(item.is_intimate),
+                }
+            )
+        persona = _normalize_text(profile.system_prompt) or profile.name
+        return _GenerationContext(
+            persona=persona,
+            traits_summary=_build_traits_summary(profile),
+            friends=friends,
+            timeline_entries=timeline_entries,
+        )
+
     async def _load_generation_context(
         self,
         *,
@@ -710,31 +1021,18 @@ class StoryService:
     ) -> list[dict[str, str]]:
         """Load DB context and build generation messages (async)."""
         trust_level, interest_level = await self._read_trust_interest(character_id)
-        friends = await self._list_known_friends(
+        context = await self._collect_generation_context(
             character_id=character_id,
             conversation_id=conversation_id,
+            profile=profile,
+            trust_level=trust_level,
         )
-        timeline = await self.list_timeline(
-            character_id=character_id,
-            conversation_id=conversation_id,
-            limit=20,
-        )
-        timeline_entries: list[dict[str, Any]] = [
-            {
-                "happened_at": _ensure_utc(item.happened_at).isoformat(),
-                "title": item.title,
-                "content": item.content,
-                "participants": item.participants or [],
-            }
-            for item in timeline
-        ]
-        persona = _normalize_text(profile.system_prompt) or profile.name
         return build_story_generation_messages(
             character_name=profile.name,
-            persona=persona,
-            traits_summary=_build_traits_summary(profile),
-            friends=friends,
-            timeline_entries=timeline_entries,
+            persona=context.persona,
+            traits_summary=context.traits_summary,
+            friends=context.friends,
+            timeline_entries=context.timeline_entries,
             gap_start=gap_window.gap_start_at.isoformat(),
             gap_end=gap_window.gap_end_at.isoformat(),
             trust_level=trust_level,
@@ -810,6 +1108,7 @@ class StoryService:
         character_id: str,
         conversation_id: str,
         gap_window: StoryGapWindow,
+        known_friends: Sequence[str] = (),
     ) -> list[StoryEvent]:
         """Validate generation candidates and build StoryEvent rows.
 
@@ -823,10 +1122,55 @@ class StoryService:
                 character_id=character_id,
                 conversation_id=conversation_id,
                 gap_window=gap_window,
+                known_friends=known_friends,
             )
             if event is not None:
                 valid.append(event)
         return valid
+
+    async def _validate_and_check_candidates(
+        self,
+        candidates: Sequence[Mapping[str, Any]],
+        *,
+        character_id: str,
+        conversation_id: str,
+        gap_window: StoryGapWindow,
+        profile: CharacterProfile,
+        context: _GenerationContext,
+    ) -> list[StoryEvent]:
+        """Validate candidates and apply consistency check before persistence.
+
+        A candidate is persisted only when it passes structural validation and the
+        contradiction-check flow accepts it. Checker failures/invalid verdicts are
+        treated as rejection (fail-safe).
+        """
+        accepted: list[StoryEvent] = []
+        for candidate in candidates:
+            event = self._candidate_to_story_event(
+                candidate,
+                character_id=character_id,
+                conversation_id=conversation_id,
+                gap_window=gap_window,
+                known_friends=context.friends,
+            )
+            if event is None:
+                continue
+
+            is_accepted, contradiction_note = await self._check_candidate_consistency(
+                candidate=candidate,
+                profile=profile,
+                context=context,
+            )
+            if not is_accepted:
+                continue
+
+            if contradiction_note:
+                note = _normalize_text(contradiction_note)
+                event.contradiction_note = note or None
+                # Keep content as-is; explanation is stored in contradiction_note.
+
+            accepted.append(event)
+        return accepted
 
     def _candidate_to_story_event(
         self,
@@ -835,6 +1179,7 @@ class StoryService:
         character_id: str,
         conversation_id: str,
         gap_window: StoryGapWindow,
+        known_friends: Sequence[str] = (),
     ) -> StoryEvent | None:
         """Convert one candidate dict into a valid StoryEvent or None."""
         happened_at = _parse_iso_datetime(candidate.get("happened_at"))
@@ -851,7 +1196,10 @@ class StoryService:
         if clamped is None:
             return None
 
-        participants = _normalize_participants(candidate.get("participants"))
+        participants = _normalize_participant_names_against_known(
+            _normalize_participants(candidate.get("participants")),
+            known_friends=known_friends,
+        )
         is_intimate = bool(candidate.get("is_intimate", False))
         mood_hint = _normalize_text(candidate.get("mood_hint"))
         mood_effect_summary = mood_hint or None

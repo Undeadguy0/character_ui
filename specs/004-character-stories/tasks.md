@@ -98,7 +98,7 @@
 - [X] T015 [US2] Extend `StoryService` in `backend/app/services/story_service.py` to evaluate each stored life event with `SafeEmotionEvaluator.evaluate(EvaluationInput(source="life_event", text=..., context=..., mood_snapshot=...))` and apply via `MoodService.record_evaluation(..., source_type=EmotionSourceType.LIFE_EVENT, message_id=None, reason="Событие: <title>")`; on evaluator failure follow no-mood-change behavior and keep valid event.
 - [X] T016 [US2] Add fail-safe boundaries in `backend/app/services/story_service.py` for generation timeout/invalid JSON, checker failure, and evaluator failure: no broken/contradictory timeline entry persisted, no invented mood change, return structured skipped/failed-safe result for caller.
 - [X] T017 [US2] Ensure chat path in `backend/app/services/chat_service.py` treats story-step errors as non-fatal (reply still generated) and does not duplicate user-visible assessment warnings except existing evaluator-warning semantics.
-- [ ] T018 [P] [US2] Add integration failure-safety test in `backend/tests/integration/test_story_failure_safe.py` covering generation failure, consistency-check failure/invalid JSON, and evaluator failure; assert chat reply continues and no broken timeline row/mood invention occurs per `specs/004-character-stories/spec.md` US2.
+- [X] T018 [P] [US2] Add integration failure-safety test in `backend/tests/integration/test_story_failure_safe.py` covering generation failure, consistency-check failure/invalid JSON, and evaluator failure; assert chat reply continues and no broken timeline row/mood invention occurs per `specs/004-character-stories/spec.md` US2. (Выполнено после T019 по решению пользователя: вариант 3.)
 
 **Checkpoint**: US2 safety guarantees hold under failure injection.
 
@@ -113,10 +113,10 @@
 
 ### Implementation
 
-- [ ] T019 [US3] Implement consistency-check flow in `backend/app/services/story_service.py` using the contradiction-check prompt template before persistence: accept consistent events; reject unexplained contradictions/checker failures; for intentional explained contradiction store explanation (`contradiction_note` and/or explained content) and never store unexplained contradiction.
-- [ ] T020 [US3] Ground generation context in `backend/app/services/story_service.py` with stable profile traits/persona, known friends/relationships, and recent timeline entries; ensure participant names are constrained to known relationships or safely introduced non-conflicting phrasing.
-- [ ] T021 [P] [US4] Add trust/interest disclosure selection rules in `backend/app/services/story_service.py`: trust `<0.40` excludes `is_intimate=true` from shareable prompt context, `>=0.70` allows intimate/personal when available; interest `<0.40`/`>=0.70` controls proactive life-topic instruction metadata for prompt rendering.
-- [ ] T022 [P] [US4] Extend stories block rendering in `backend/app/services/prompt_builder.py` to include a short instruction line derived from trust/interest mode (non-intimate only vs personal allowed; low initiative vs may proactively raise recent life topic) while keeping block compact and separate from news.
+- [X] T019 [US3] Implement consistency-check flow in `backend/app/services/story_service.py` using the contradiction-check prompt template before persistence: accept consistent events; reject unexplained contradictions/checker failures; for intentional explained contradiction store explanation (`contradiction_note` and/or explained content) and never store unexplained contradiction.
+- [X] T020 [US3] Ground generation context in `backend/app/services/story_service.py` with stable profile traits/persona, known friends/relationships, and recent timeline entries; ensure participant names are constrained to known relationships or safely introduced non-conflicting phrasing.
+- [X] T021 [P] [US4] Add trust/interest disclosure selection rules in `backend/app/services/story_service.py`: trust `<0.40` excludes `is_intimate=true` from shareable prompt context, `>=0.70` allows intimate/personal when available; interest `<0.40`/`>=0.70` controls proactive life-topic instruction metadata for prompt rendering.
+- [X] T022 [P] [US4] Extend stories block rendering in `backend/app/services/prompt_builder.py` to include a short instruction line derived from trust/interest mode (non-intimate only vs personal allowed; low initiative vs may proactively raise recent life topic) while keeping block compact and separate from news.
 
 **Checkpoint**: US3 and US4 behavior is testable and does not regress US1/US2.
 

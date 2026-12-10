@@ -15,7 +15,7 @@ Full raw history is not injected by default; only the most recent
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from app.emotions.types import DEFAULT_BASELINE, EmotionAxis, EmotionVector
 
@@ -207,14 +207,106 @@ def _coerce_story_line(entry: object) -> str:
     return text if "[вымысел]" in text else f"[вымысел] {text}"
 
 
-def format_stories_block(stories: Sequence[object] | str | None = None) -> str:
+def _get_story_container_value(entry: object, name: str) -> tuple[bool, object | None]:
+    """Return (present, value) for a key/attribute on a mapping or object."""
+    if isinstance(entry, Mapping):
+        if name in entry:
+            return True, entry[name]
+        return False, None
+    if hasattr(entry, name):
+        return True, getattr(entry, name)
+    return False, None
+
+
+def _extract_stories_container(
+    stories: object,
+) -> tuple[bool, object | None, str | None]:
+    """Detect a stories container payload.
+
+    Supported container shape (feature 004 / T022): mapping or object with
+    ``items`` (or ``stories``) and optional ``instruction`` (or
+    ``prompt_instruction``). Returns ``(is_container, items_source, instruction)``.
+
+    Plain story-entry mappings/objects (e.g. a single StoryEvent-like payload)
+    are not treated as containers so existing rendering stays backward-compatible.
+    """
+    if isinstance(stories, (str, bytes, bytearray)):
+        return False, None, None
+
+    container_keys = ("items", "stories", "instruction", "prompt_instruction")
+    present: dict[str, object | None] = {}
+    for key in container_keys:
+        found, value = _get_story_container_value(stories, key)
+        if found:
+            present[key] = value
+
+    if not present:
+        return False, None, None
+
+    # If it only carries instruction-like fields but also looks like a story
+    # entry, keep legacy single-entry behavior.
+    has_items_carrier = "items" in present or "stories" in present
+    if not has_items_carrier:
+        story_like_keys = (
+            "title",
+            "content",
+            "text",
+            "happened_at",
+            "date",
+            "time",
+            "is_fiction",
+        )
+        if any(_get_story_container_value(stories, key)[0] for key in story_like_keys):
+            return False, None, None
+
+    items_source = present["items"] if "items" in present else present.get("stories")
+    instruction_raw = (
+        present["instruction"]
+        if "instruction" in present
+        else present.get("prompt_instruction")
+    )
+    instruction: str | None = None
+    if instruction_raw is not None:
+        instruction_text = str(instruction_raw).strip()
+        instruction = instruction_text or None
+    return True, items_source, instruction
+
+
+def _coerce_story_items(items_source: object) -> list[str]:
+    """Render a stories item source into non-empty story lines."""
+    if items_source is None:
+        return []
+    if isinstance(items_source, str):
+        text = items_source.strip()
+        if not text:
+            return []
+        return [text if "[вымысел]" in text else f"[вымысел] {text}"]
+    if isinstance(items_source, (Mapping, bytes, bytearray)):
+        rendered = _coerce_story_line(items_source)
+        return [rendered] if rendered else []
+    if isinstance(items_source, Sequence):
+        return [
+            line
+            for line in (_coerce_story_line(item) for item in items_source)
+            if line
+        ]
+    # Unknown scalar/object payload: render as a single entry for robustness.
+    rendered = _coerce_story_line(items_source)
+    return [rendered] if rendered else []
+
+
+def format_stories_block(stories: object = None) -> str:
     """Format the reserved stories slot (feature 004).
 
     Returns an explicit empty placeholder when no stories are provided.
-    Accepts a preformatted string, or a sequence of story entries (strings,
-    mappings, or StoryEvent-like objects). Structured entries render with the
-    fiction marker ``[вымысел]`` and available date/title/content fields.
-    Caller controls bounded recent selection by passing the desired subset.
+    Accepts a preformatted string, a sequence of story entries (strings,
+    mappings, or StoryEvent-like objects), or a container mapping/object with
+    ``items``/``stories`` and optional ``instruction``/``prompt_instruction``.
+
+    Structured entries render with the fiction marker ``[вымысел]`` and
+    available date/title/content fields. When a non-empty instruction is
+    provided with story items, it is rendered as a compact line before the
+    items. Instruction alone does not fabricate events.
     """
     if stories is None:
         return _EMPTY_STORIES_BLOCK
@@ -225,16 +317,32 @@ def format_stories_block(stories: Sequence[object] | str | None = None) -> str:
             if text
             else _EMPTY_STORIES_BLOCK
         )
+
+    is_container, items_source, instruction = _extract_stories_container(stories)
+    if is_container:
+        items = _coerce_story_items(items_source)
+        if not items:
+            # Instruction alone must not fabricate events.
+            return _EMPTY_STORIES_BLOCK
+        lines = ["Сюжетные истории (слот, feature 004):"]
+        if instruction:
+            lines.append(instruction)
+        lines.extend(f"- {item}" for item in items)
+        return "\n".join(lines)
+
     if isinstance(stories, (Mapping, bytes, bytearray)):
         # A single mapping/bytes payload is not a stories list; render as one entry.
         rendered = _coerce_story_line(stories)
         items = [rendered] if rendered else []
-    else:
+    elif isinstance(stories, Iterable):
         items = [
             line
             for line in (_coerce_story_line(item) for item in stories)
             if line
         ]
+    else:
+        rendered = _coerce_story_line(stories)
+        items = [rendered] if rendered else []
     if not items:
         return _EMPTY_STORIES_BLOCK
     lines = ["Сюжетные истории (слот, feature 004):"]
@@ -287,7 +395,7 @@ def build_reply_messages(
     mood: EmotionVector | None = None,
     memory_facts: Sequence[object] | None = None,
     memory_summary: str | None = None,
-    stories: Sequence[object] | str | None = None,
+    stories: object = None,
     news: Sequence[object] | str | None = None,
     max_history_messages: int = DEFAULT_MAX_HISTORY_MESSAGES,
 ) -> list[dict[str, str]]:

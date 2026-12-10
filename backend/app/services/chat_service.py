@@ -307,8 +307,8 @@ class ChatService:
         self,
         *,
         user_message: MessageModel,
-    ) -> list[object]:
-        """Run story-gap generation fail-safe and return recent timeline entries.
+    ) -> dict[str, Any] | list[object]:
+        """Run story-gap generation fail-safe and return prompt timeline context.
 
         The story step must never block chat reply generation (FR-014). Any
         generation/check/evaluation/timeout failure is logged and collapsed to an
@@ -352,14 +352,15 @@ class ChatService:
             await self._rollback_after_story_step_failure(user_message)
 
         try:
-            timeline_entries: list[object] = list(
-                await story_service.list_timeline(
+            story_context: dict[str, Any] = (
+                await story_service.get_prompt_timeline_context(
                     character_id=DEFAULT_CHARACTER_ID,
                     conversation_id=conversation_id,
                     limit=STORY_PROMPT_TIMELINE_LIMIT,
+                    now=now,
                 )
             )
-            return timeline_entries
+            return story_context
         except Exception:
             logger.exception(
                 "Story timeline load failed; continuing without story context "
@@ -398,7 +399,7 @@ class ChatService:
         history = await self._history_for_prompt(user_message_id=user_message.id)
         # Feature 004: fail-safe story-gap generation before prompt assembly.
         # Any failure/timeout is contained inside the helper; chat continues.
-        timeline_entries = await self._run_story_gap_generation_safe(
+        story_context = await self._run_story_gap_generation_safe(
             user_message=user_message,
         )
 
@@ -422,7 +423,7 @@ class ChatService:
                     mood=None,
                     memory_facts=memory_context.facts,
                     memory_summary=memory_context.summary_text,
-                    stories=timeline_entries,
+                    stories=story_context,
                 )
             )
 
@@ -476,7 +477,7 @@ class ChatService:
             mood=mood_vector,
             memory_facts=memory_context.facts,
             memory_summary=memory_context.summary_text,
-            stories=timeline_entries,
+            stories=story_context,
         )
 
     async def _load_persona_and_memory(
