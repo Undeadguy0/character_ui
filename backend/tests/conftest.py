@@ -270,8 +270,8 @@ def fake_llm() -> FakeLLMClient:
 @pytest.fixture
 async def db_engine(tmp_path: Path) -> AsyncIterator[AsyncEngine]:
     """Async SQLAlchemy engine backed by a per-test SQLite file."""
-    # Import models so Base.metadata is populated (T026).
-    import app.models.message  # noqa: F401
+    # Import models so Base.metadata is populated (including feature-003 memory).
+    import app.models  # noqa: F401
     from app.db import Base
 
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
