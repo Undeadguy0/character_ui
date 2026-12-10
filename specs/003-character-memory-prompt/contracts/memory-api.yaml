@@ -1,0 +1,137 @@
+openapi: 3.1.0
+info:
+  title: Character Memory API
+  version: 0.1.0
+  description: |
+    Client-facing memory contract for Feature 003. Exposes active memory facts
+    for review and deletion. The Memory tab UI is out of scope (feature 007).
+    Memory extraction/summarization is triggered by the chat flow and is not
+    exposed as a public mutation endpoint in this feature.
+servers:
+  - url: http://localhost:8000
+    description: Local development
+
+paths:
+  /api/memory:
+    get:
+      summary: List active memory facts
+      operationId: listMemoryFacts
+      description: |
+        Returns active memory facts for the default character/conversation.
+        Facts are returned newest-first by updated/last-seen time.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+          description: Maximum number of facts to return.
+      responses:
+        '200':
+          description: Active memory facts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryListResponse'
+        '400':
+          description: Invalid query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/memory/{fact_id}:
+    delete:
+      summary: Delete a memory fact
+      operationId: deleteMemoryFact
+      description: |
+        Removes a memory fact from active memory. Deleted facts are not used in
+        future reply context.
+      parameters:
+        - name: fact_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Fact deleted
+        '404':
+          description: Fact not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    MemorySubjectType:
+      type: string
+      enum: [user, character, friend]
+
+    MemoryFact:
+      type: object
+      required:
+        - id
+        - subject_type
+        - subject_name
+        - content
+        - importance
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+        subject_type:
+          $ref: '#/components/schemas/MemorySubjectType'
+        subject_name:
+          type: string
+          description: Name/label of the subject (user, character, or friend).
+        content:
+          type: string
+          description: The remembered fact text.
+        importance:
+          type: number
+          minimum: 0
+          maximum: 1
+        source_message_id:
+          type: [string, 'null']
+          description: User message id of the exchange that produced/last confirmed the fact.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+
+    MemoryListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemoryFact'
+
+    ErrorObject:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+          description: User-safe Russian message.
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorObject'
