@@ -340,3 +340,195 @@ def test_full_raw_history_not_injected_when_exceeding_default_window() -> None:
     ]
     assert contents[-1] == "текущее"
     assert len(non_system) == 11  # 10 recent history + current user message
+
+
+def test_stories_slot_renders_real_timeline_entries_with_fiction_marker() -> None:
+    """Real story entries render with [вымысел] marker and date/title/content."""
+    messages = build_reply_messages(
+        history=[],
+        user_message="Что нового?",
+        persona=_PERSONA,
+        mood=_MOOD,
+        stories=[
+            {
+                "happened_at": "2026-05-10 14:30",
+                "title": "Встреча в парке",
+                "content": "Случайно встретила старого друга и долго гуляла.",
+                "is_fiction": True,
+            },
+            {
+                "happened_at": "2026-05-10 18:00",
+                "title": "Вечерний чай",
+                "content": "Пила чай и читала письма.",
+                "is_fiction": True,
+            },
+        ],
+        news=None,
+    )
+
+    stories_content = _stories_message(messages)["content"]
+    assert stories_content.startswith("Сюжетные истории (слот, feature 004):")
+    assert "(пока нет)" not in stories_content
+    assert stories_content.count("[вымысел]") == 2
+    assert "2026-05-10 14:30" in stories_content
+    assert "Встреча в парке" in stories_content
+    assert "Случайно встретила старого друга и долго гуляла." in stories_content
+    assert "2026-05-10 18:00" in stories_content
+    assert "Вечерний чай" in stories_content
+    assert "Пила чай и читала письма." in stories_content
+
+    # Stories must not leak into the separate news slot.
+    news_content = _news_message(messages)["content"]
+    assert "Новости (слот, feature 005):" in news_content
+    assert "(пока нет)" in news_content
+    assert "Встреча в парке" not in news_content
+    assert "Вечерний чай" not in news_content
+
+
+def test_stories_slot_empty_placeholder_when_no_stories() -> None:
+    """Empty/None stories keep explicit placeholder (no fabricated events)."""
+    for empty_value in (None, [], "", "   "):
+        messages = build_reply_messages(
+            history=[],
+            user_message="Привет",
+            persona=_PERSONA,
+            mood=_MOOD,
+            stories=empty_value,
+            news=None,
+        )
+        stories_content = _stories_message(messages)["content"]
+        assert stories_content == "Сюжетные истории (слот, feature 004):\n(пока нет)"
+
+
+def test_news_slot_stays_separate_when_stories_present() -> None:
+    """Real stories and real news render in their own slots without leaking."""
+    messages = build_reply_messages(
+        history=[],
+        user_message="Привет",
+        persona=_PERSONA,
+        mood=_MOOD,
+        stories=[
+            {
+                "happened_at": "2026-05-10 09:00",
+                "title": "Утренняя прогулка",
+                "content": "Прошла по набережной и кормила чаек.",
+                "is_fiction": True,
+            }
+        ],
+        news=["В городе открылся новый парк."],
+    )
+
+    stories_content = _stories_message(messages)["content"]
+    news_content = _news_message(messages)["content"]
+
+    assert "[вымысел]" in stories_content
+    assert "Утренняя прогулка" in stories_content
+    assert "Прошла по набережной и кормила чаек." in stories_content
+    assert "В городе открылся новый парк." not in stories_content
+
+    assert "Новости (слот, feature 005):" in news_content
+    assert "В городе открылся новый парк." in news_content
+    assert "(пока нет)" not in news_content
+    assert "Утренняя прогулка" not in news_content
+    assert "[вымысел]" not in news_content
+
+
+def test_block_order_preserved_with_real_stories_and_news() -> None:
+    """Order stays persona, mood, memory, stories, news, recent history, user."""
+    history = [
+        {"role": "user", "content": "старое сообщение"},
+        {"role": "character", "content": "старый ответ"},
+    ]
+    messages = build_reply_messages(
+        history=history,
+        user_message="текущее сообщение",
+        persona=_PERSONA,
+        mood=_MOOD,
+        memory_facts=["любит чай"],
+        memory_summary="Пили чай.",
+        stories=[
+            {
+                "happened_at": "2026-05-10 12:00",
+                "title": "Случай в кафе",
+                "content": "Уронила ложку и рассмеялась.",
+                "is_fiction": True,
+            }
+        ],
+        news=["Новая выставка в музее."],
+        max_history_messages=10,
+    )
+
+    persona_msg = _persona_message(messages)
+    mood_msg = _mood_message(messages)
+    memory_msg = _memory_message(messages)
+    stories_msg = _stories_message(messages)
+    news_msg = _news_message(messages)
+
+    persona_idx = messages.index(dict(persona_msg))
+    mood_idx = messages.index(dict(mood_msg))
+    memory_idx = messages.index(dict(memory_msg))
+    stories_idx = messages.index(dict(stories_msg))
+    news_idx = messages.index(dict(news_msg))
+
+    assert persona_idx < mood_idx < memory_idx < stories_idx < news_idx
+
+    stories_content = stories_msg["content"]
+    assert "[вымысел]" in stories_content
+    assert "Случай в кафе" in stories_content
+    assert "Уронила ложку и рассмеялась." in stories_content
+
+    news_content = news_msg["content"]
+    assert "Новая выставка в музее." in news_content
+    assert "Случай в кафе" not in news_content
+
+    non_system = [m for m in messages if m["role"] != "system"]
+    assert non_system == [
+        {"role": "user", "content": "старое сообщение"},
+        {"role": "assistant", "content": "старый ответ"},
+        {"role": "user", "content": "текущее сообщение"},
+    ]
+    assert messages[news_idx + 1 :] == non_system
+
+
+def test_stories_instruction_metadata_renders_instruction_and_items() -> None:
+    """Stories container with items+instruction renders instruction and items (T022)."""
+    messages = build_reply_messages(
+        history=[],
+        user_message="Как прошёл день?",
+        persona=_PERSONA,
+        mood=_MOOD,
+        stories={
+            "instruction": (
+                "Можно ненавязчиво упомянуть недавнее событие, если это уместно."
+            ),
+            "items": [
+                {
+                    "happened_at": "2026-05-10 16:00",
+                    "title": "Письмо от друга",
+                    "content": "Получила неожиданное письмо от старого друга.",
+                    "is_fiction": True,
+                }
+            ],
+        },
+        news=None,
+    )
+
+    stories_content = _stories_message(messages)["content"]
+    assert "Сюжетные истории (слот, feature 004):" in stories_content
+    assert (
+        "Можно ненавязчиво упомянуть недавнее событие, если это уместно."
+        in stories_content
+    )
+    assert "[вымысел]" in stories_content
+    assert "2026-05-10 16:00" in stories_content
+    assert "Письмо от друга" in stories_content
+    assert "Получила неожиданное письмо от старого друга." in stories_content
+
+    # Instruction appears before the rendered item.
+    instruction_idx = stories_content.index("Можно ненавязчиво упомянуть")
+    item_idx = stories_content.index("[вымысел]")
+    assert instruction_idx < item_idx
+
+    # Container instruction must not leak into other blocks.
+    assert "Можно ненавязчиво упомянуть" not in _persona_message(messages)["content"]
+    assert "Можно ненавязчиво упомянуть" not in _news_message(messages)["content"]

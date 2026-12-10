@@ -130,12 +130,12 @@
 
 ### Tests / Validation Tasks
 
-- [ ] T023 [P] [US1] Add unit tests in `backend/tests/unit/test_story_service.py` for gap threshold (30 min default), no-previous-interaction no-op, idempotent same-gap processing, and bounded gap event creation.
-- [ ] T024 [P] [US3] Add unit tests in `backend/tests/unit/test_story_service.py` for contradiction rejection vs explained-contradiction acceptance and grounding inputs (timeline/friends/traits) passed to checker.
-- [ ] T025 [P] [US4] Add unit tests in `backend/tests/unit/test_story_service.py` for trust/interest disclosure selection (`is_intimate` filtering, initiative instruction mode).
-- [ ] T026 [P] [US5] Add/extend prompt builder tests in `backend/tests/unit/test_prompt_builder.py` to assert stories slot renders real timeline entries with `[вымысел]`, keeps empty placeholder, keeps news slot separate, and preserves block order (persona, mood, memory, stories, news, recent history, current user message).
-- [ ] T027 [P] [US5] Add integration API test in `backend/tests/integration/test_story_api.py` for `GET /api/stories` chronological order, `is_fiction=true`, no news mixing, and `POST /api/stories/generate` idempotent response (`created`/`skipped_reason`).
-- [ ] T028 [P] [US1] Add integration flow test in `backend/tests/integration/test_story_generation_flow.py` for meaningful gap -> story stored -> story available in prompt context/API; include retry/same-gap no-duplicate assertion.
+- [X] T023 [P] [US1] Add unit tests in `backend/tests/unit/test_story_service.py` for gap threshold (30 min default), no-previous-interaction no-op, idempotent same-gap processing, and bounded gap event creation.
+- [X] T024 [P] [US3] Add unit tests in `backend/tests/unit/test_story_service.py` for contradiction rejection vs explained-contradiction acceptance and grounding inputs (timeline/friends/traits) passed to checker.
+- [X] T025 [P] [US4] Add unit tests in `backend/tests/unit/test_story_service.py` for trust/interest disclosure selection (`is_intimate` filtering, initiative instruction mode).
+- [X] T026 [P] [US5] Add/extend prompt builder tests in `backend/tests/unit/test_prompt_builder.py` to assert stories slot renders real timeline entries with `[вымысел]`, keeps empty placeholder, keeps news slot separate, and preserves block order (persona, mood, memory, stories, news, recent history, current user message).
+- [X] T027 [P] [US5] Add integration API test in `backend/tests/integration/test_story_api.py` for `GET /api/stories` chronological order, `is_fiction=true`, no news mixing, and `POST /api/stories/generate` idempotent response (`created`/`skipped_reason`).
+- [X] T028 [P] [US1] Add integration flow test in `backend/tests/integration/test_story_generation_flow.py` for meaningful gap -> story stored -> story available in prompt context/API; include retry/same-gap no-duplicate assertion.
 
 **Checkpoint**: Story-specific unit/integration tests cover US1-US5 and are runnable independently by file.
 
