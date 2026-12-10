@@ -22,9 +22,9 @@ description: "Task list for feature 003-character-memory-prompt"
 
 **Purpose**: Confirm existing code touchpoints and test scaffolding for feature 003
 
-- [ ] T001 Review existing integration points and confirm no conflicting memory implementation in backend/app/services/chat_service.py, backend/app/services/prompt_builder.py, backend/app/llm/prompts.py, backend/app/services/character_bootstrap.py, backend/app/main.py, and backend/app/models/__init__.py
-- [ ] T002 [P] Add memory test fixtures/helpers (mock extraction/summary LLM payloads, DB session helpers, async task wait helper) in backend/tests/conftest.py
-- [ ] T003 [P] Add feature 003 quickstart command notes to local run checklist section in README.md (do not remove existing content; keep section minimal and factual)
+- [X] T001 Review existing integration points and confirm no conflicting memory implementation in backend/app/services/chat_service.py, backend/app/services/prompt_builder.py, backend/app/llm/prompts.py, backend/app/services/character_bootstrap.py, backend/app/main.py, and backend/app/models/__init__.py
+- [X] T002 [P] Add memory test fixtures/helpers (mock extraction/summary LLM payloads, DB session helpers, async task wait helper) in backend/tests/conftest.py
+- [X] T003 [P] Add feature 003 quickstart command notes to local run checklist section in README.md (do not remove existing content; keep section minimal and factual)
 
 ---
 

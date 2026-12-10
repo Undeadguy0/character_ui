@@ -6,7 +6,9 @@ optional respx helpers. Test settings use placeholder API keys only.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -122,6 +124,128 @@ def mock_llm_chat_completion_unreachable(
     return respx_mock.post(url).mock(
         side_effect=httpx.ConnectError("connection refused"),
     )
+
+
+def make_memory_fact_item(**overrides: Any) -> dict[str, Any]:
+    """Build a valid extracted-fact item for feature 003 memory tests.
+
+    The shape matches research Decision 2: ``subject_type`` is one of
+    ``user|character|friend`` and the item includes ``subject_name``,
+    ``fact_key``, ``content``, ``importance``, and ``confidence``.
+    """
+    item: dict[str, Any] = {
+        "subject_type": "user",
+        "subject_name": "Алексей",
+        "fact_key": "favorite_color",
+        "content": "Любит синий цвет",
+        "importance": 0.8,
+        "confidence": 0.95,
+    }
+    item.update(overrides)
+    return item
+
+
+def make_fact_extraction_payload(
+    *,
+    facts: Sequence[Mapping[str, Any]] | None = None,
+    fact_overrides: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a valid fact-extraction LLM JSON payload for feature 003 tests.
+
+    Matches research Decision 2 contract: top-level ``facts`` list where each
+    item contains ``subject_type``, ``subject_name``, ``fact_key``,
+    ``content``, ``importance``, and ``confidence``.
+
+    Args:
+        facts: Full facts list to use. When provided, items are copied as dicts.
+        fact_overrides: Field overrides applied to the default generated fact
+            when ``facts`` is not provided.
+
+    Returns:
+        JSON-serializable payload dictionary.
+    """
+    if facts is not None:
+        return {"facts": [dict(item) for item in facts]}
+
+    return {"facts": [make_memory_fact_item(**(fact_overrides or {}))]}
+
+
+def make_conversation_summary_payload(**overrides: Any) -> dict[str, Any]:
+    """Build a valid conversation-summary LLM JSON payload for feature 003 tests.
+
+    Test-contract shape used by feature 003 tests: a JSON object with
+    ``summary_text`` containing compact summary text. This aligns with the
+    plan/research summary-refresh contract (summary text / covered info).
+
+    Args:
+        **overrides: Field overrides merged into the default payload.
+
+    Returns:
+        JSON-serializable payload dictionary.
+    """
+    payload: dict[str, Any] = {
+        "summary_text": (
+            "Пользователь представился как Алексей и сказал, что любит синий цвет."
+        ),
+    }
+    payload.update(overrides)
+    return payload
+
+
+async def wait_for_background_tasks(*, timeout: float = 2.0) -> None:
+    """Wait for pending background asyncio tasks, excluding the current task.
+
+    Intended for integration tests that schedule post-reply memory processing via
+    ``asyncio.create_task`` and need deterministic side-effect observation.
+
+    The helper polls until no other pending tasks remain or ``timeout`` elapses.
+    It raises exceptions from completed background tasks so failures are visible
+    in tests. If unrelated long-lived tasks are still pending at timeout, it
+    returns without hanging.
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        current = asyncio.current_task()
+        pending = [
+            task
+            for task in asyncio.all_tasks()
+            if task is not current and not task.done()
+        ]
+        if not pending:
+            return
+
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            return
+
+        done, _ = await asyncio.wait(
+            pending,
+            timeout=remaining,
+            return_when=asyncio.ALL_COMPLETED,
+        )
+        if not done:
+            return
+
+        for task in done:
+            if task.cancelled():
+                continue
+            exc = task.exception()
+            if exc is not None:
+                raise exc
+
+
+@asynccontextmanager
+async def open_db_session(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncIterator[AsyncSession]:
+    """Open an extra async DB session from a test session factory.
+
+    Useful for verifying background-task side effects that committed using a
+    separate session from the request-scoped test session.
+    """
+    async with session_factory() as session:
+        yield session
 
 
 @pytest.fixture

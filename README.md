@@ -77,3 +77,17 @@ docker compose up --build
 ```
 
 Секреты провайдеров — только в `.env` (см. `.env.example`, если есть).
+
+## Локальная проверка
+
+### Feature 003 (память и сборка промпта)
+
+Команды быстрой проверки (полные сценарии и ожидаемые результаты: `specs/003-character-memory-prompt/quickstart.md`):
+
+```bash
+cd backend
+uv run pytest tests/unit/test_memory_service.py tests/unit/test_prompt_builder.py tests/integration/test_memory_flow.py tests/integration/test_chat_persist_before_llm.py tests/integration/test_chat_sse.py tests/integration/test_evaluator_failure.py -q
+uv run ruff check .
+uv run ruff format . --check
+uv run mypy app
+```
