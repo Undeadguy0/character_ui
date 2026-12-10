@@ -118,11 +118,11 @@ description: "Task list for feature 003-character-memory-prompt"
 
 **Purpose**: Documentation, regression, and quality gates across all stories
 
-- [ ] T031 [P] Update README.md with prompt-assembly documentation: how stable traits, current mood, memory (relevant facts + past summary), and reserved stories/news slots influence replies; include memory API notes and feature-003 validation commands
-- [ ] T032 [P] Record persona-source decision and any feature-003 implementation decisions in DECISIONS.md (date, decision, rationale, affected files)
-- [ ] T033 Run feature 003 validation scenarios from specs/003-character-memory-prompt/quickstart.md and fix any issues in backend/app/ (tests/fixtures only if needed)
-- [ ] T034 Run quality gates from backend/: `uv run pytest`, `uv run ruff check .`, `uv run ruff format . --check`, `uv run mypy app` and fix regressions
-- [ ] T035 [P] Run frontend regression checks from frontend/: `npm run test:run` and `npm run build` (confirm no feature-003 backend contract breakage)
+- [X] T031 [P] Update README.md with prompt-assembly documentation: how stable traits, current mood, memory (relevant facts + past summary), and reserved stories/news slots influence replies; include memory API notes and feature-003 validation commands
+- [X] T032 [P] Record persona-source decision and any feature-003 implementation decisions in DECISIONS.md (date, decision, rationale, affected files)
+- [X] T033 Run feature 003 validation scenarios from specs/003-character-memory-prompt/quickstart.md and fix any issues in backend/app/ (tests/fixtures only if needed)
+- [X] T034 Run quality gates from backend/: `uv run pytest`, `uv run ruff check .`, `uv run ruff format . --check`, `uv run mypy app` and fix regressions
+- [X] T035 [P] Run frontend regression checks from frontend/: `npm run test:run` and `npm run build` (confirm no feature-003 backend contract breakage)
 
 ---
 
