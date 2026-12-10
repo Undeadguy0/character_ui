@@ -120,7 +120,7 @@ uv run ruff format .
 uv run mypy app
 ```
 
-Targeted tests for this feature (to be added during implementation):
+Targeted tests for this feature:
 
 ```bash
 cd backend

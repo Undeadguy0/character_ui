@@ -286,9 +286,7 @@ def _coerce_story_items(items_source: object) -> list[str]:
         return [rendered] if rendered else []
     if isinstance(items_source, Sequence):
         return [
-            line
-            for line in (_coerce_story_line(item) for item in items_source)
-            if line
+            line for line in (_coerce_story_line(item) for item in items_source) if line
         ]
     # Unknown scalar/object payload: render as a single entry for robustness.
     rendered = _coerce_story_line(items_source)
@@ -336,9 +334,7 @@ def format_stories_block(stories: object = None) -> str:
         items = [rendered] if rendered else []
     elif isinstance(stories, Iterable):
         items = [
-            line
-            for line in (_coerce_story_line(item) for item in stories)
-            if line
+            line for line in (_coerce_story_line(item) for item in stories) if line
         ]
     else:
         rendered = _coerce_story_line(stories)

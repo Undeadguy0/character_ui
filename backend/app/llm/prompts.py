@@ -262,7 +262,7 @@ STORY_GENERATION_SYSTEM_PROMPT = (
     "- Ground events in the character's stable traits/persona, existing timeline, "
     "and known friends/relationships.\n"
     "- Do not contradict known timeline facts or stable traits.\n"
-    "- If no meaningful event happened, return {\"events\": []}.\n"
+    '- If no meaningful event happened, return {"events": []}.\n'
     "- Events must be fictional life events (not news reports, not real-world "
     "headlines).\n"
     "- Respect trust/interest guidance:\n"
@@ -295,8 +295,8 @@ STORY_CONTRADICTION_CHECK_SYSTEM_PROMPT = (
     "Rules:\n"
     "- Compare the candidate event against known timeline, stable traits/persona, "
     "and known friends/relationships.\n"
-    "- If there is no contradiction, set is_consistent=true, contradiction=\"\", "
-    "needs_explanation=false, explanation=\"\", safe_to_store=true.\n"
+    '- If there is no contradiction, set is_consistent=true, contradiction="", '
+    'needs_explanation=false, explanation="", safe_to_store=true.\n'
     "- If a contradiction exists but there is an explicit in-story explanation "
     "that makes it understandable, set is_consistent=false, needs_explanation=true, "
     "and safe_to_store=true only when the explanation is present and clear; include "
@@ -372,7 +372,7 @@ def build_story_generation_messages(
         "Constraints:\n"
         "- Only include events that happened during the gap window.\n"
         "- Keep events fictional (not news).\n"
-        "- If no meaningful event fits, return {\"events\": []}.\n"
+        '- If no meaningful event fits, return {"events": []}.\n'
         "- Output JSON only."
     )
     return [
@@ -468,8 +468,10 @@ def _format_timeline_entries_for_prompt(
             parts = [part for part in (happened_at, title, content) if part]
             line = " | ".join(parts)
             if participants:
-                line = f"{line} (participants: {participants})" if line else (
-                    f"(participants: {participants})"
+                line = (
+                    f"{line} (participants: {participants})"
+                    if line
+                    else (f"(participants: {participants})")
                 )
             if line:
                 lines.append(f"- {line}")

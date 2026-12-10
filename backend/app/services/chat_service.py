@@ -352,13 +352,13 @@ class ChatService:
             await self._rollback_after_story_step_failure(user_message)
 
         try:
-            story_context: dict[str, Any] = (
-                await story_service.get_prompt_timeline_context(
-                    character_id=DEFAULT_CHARACTER_ID,
-                    conversation_id=conversation_id,
-                    limit=STORY_PROMPT_TIMELINE_LIMIT,
-                    now=now,
-                )
+            story_context: dict[
+                str, Any
+            ] = await story_service.get_prompt_timeline_context(
+                character_id=DEFAULT_CHARACTER_ID,
+                conversation_id=conversation_id,
+                limit=STORY_PROMPT_TIMELINE_LIMIT,
+                now=now,
             )
             return story_context
         except Exception:

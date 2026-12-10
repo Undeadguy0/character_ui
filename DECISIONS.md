@@ -108,3 +108,15 @@
 - **Решено**: `LLMClient` получил метод `generate_chat()` для non-streaming chat completion (полный текст ответа), используемый memory extraction/summary. `MemoryService` получает текст через `generate_chat`, если он доступен; для stream-only совместимых клиентов есть fallback на `stream_chat` (сбор дельт в строку). Для stream-only test double `FakeLLMClient` (используется в chat-тестах) fallback на stream намеренно пропускается, чтобы memory-путь не вызывал его неявно.
 - **Почему**: extraction/summary требуют полный JSON-ответ без SSE-стриминга; при этом сохраняется совместимость с клиентами, у которых есть только streaming API.
 - **Затрагивает**: `backend/app/llm/client.py`, `backend/app/services/memory_service.py`.
+
+### 2026-12-10 — T018 failure-safety integration test deferred until after T019 (Feature 004)
+
+- **Решено**: по запросу пользователя (вариант 3) задачу `T018` (integration test `test_story_failure_safe.py`, включающий кейс consistency-check failure/invalid JSON) выполнить после `T019`, так как реальный contradiction-check flow появляется в `T019` (Wave 4). Тест написан после реализации T019 и проверяет generation failure, consistency-check failure/invalid JSON и evaluator failure.
+- **Почему**: избежать ложного/заглушечного теста на ещё не реализованный consistency-check; сохранить честно зелёный тест.
+- **Затрагивает**: `specs/004-character-stories/tasks.md` (порядок выполнения T018 отмечен примечанием), `backend/tests/integration/test_story_failure_safe.py`.
+
+### 2026-12-10 — Chat prompt uses StoryService prompt timeline context (Feature 004, US4 wiring)
+
+- **Решено**: `ChatService._run_story_gap_generation_safe()` использует `StoryService.get_prompt_timeline_context(...)` (вместо сырого `list_timeline()`) и передаёт dict с `items` + `instruction` в `build_reply_messages(stories=...)`. Это wiring-правка для фактического применения trust/interest disclosure/instruction (T021/T022) без изменения публичного API `/api/stories`.
+- **Почему**: без wiring trust/interest правила не попадали бы в prompt; изменение ограничено chat_service и сохраняет fail-safe поведение.
+- **Затрагивает**: `backend/app/services/chat_service.py`, `backend/app/services/story_service.py`, `backend/app/services/prompt_builder.py`.

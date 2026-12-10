@@ -65,9 +65,7 @@ async def list_stories(
         return _error_response(
             status.HTTP_400_BAD_REQUEST,
             code="invalid_limit",
-            message=(
-                f"Параметр limit должен быть от {_LIMIT_MIN} до {_LIMIT_MAX}."
-            ),
+            message=(f"Параметр limit должен быть от {_LIMIT_MIN} до {_LIMIT_MAX}."),
         )
 
     try:

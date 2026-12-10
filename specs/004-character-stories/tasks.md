@@ -145,10 +145,10 @@
 
 **Purpose**: Final regression, quality gates, and handoff validation.
 
-- [ ] T029 [P] Update feature notes in `specs/004-character-stories/quickstart.md` only if implementation reveals command/path drift (keep validation-focused; no implementation code).
-- [ ] T030 Run backend tests `cd backend && uv run pytest` and fix regressions in touched files (`backend/app/services/story_service.py`, `backend/app/services/chat_service.py`, `backend/app/api/stories.py`, `backend/app/services/prompt_builder.py`) while preserving feature 001-003 behavior.
-- [ ] T031 [P] Run lint/type checks `cd backend && uv run ruff check . && uv run ruff format . --check && uv run mypy app` and fix issues in files touched by feature 004.
-- [ ] T032 Validate `specs/004-character-stories/quickstart.md` scenarios manually (or via scripted local run) and confirm ТЗ §11 story scenario is not broken: friend story consistent with timeline, mood journal records life-event reason, chat continues on story/evaluator failure.
+- [X] T029 [P] Update feature notes in `specs/004-character-stories/quickstart.md` only if implementation reveals command/path drift (keep validation-focused; no implementation code).
+- [X] T030 Run backend tests `cd backend && uv run pytest` and fix regressions in touched files (`backend/app/services/story_service.py`, `backend/app/services/chat_service.py`, `backend/app/api/stories.py`, `backend/app/services/prompt_builder.py`) while preserving feature 001-003 behavior.
+- [X] T031 [P] Run lint/type checks `cd backend && uv run ruff check . && uv run ruff format . --check && uv run mypy app` and fix issues in files touched by feature 004.
+- [X] T032 Validate `specs/004-character-stories/quickstart.md` scenarios manually (or via scripted local run) and confirm ТЗ §11 story scenario is not broken: friend story consistent with timeline, mood journal records life-event reason, chat continues on story/evaluator failure.
 
 ---
 

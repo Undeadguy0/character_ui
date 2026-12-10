@@ -254,6 +254,7 @@ def _build_story_disclosure_instruction(
 
     return f"{trust_part} {interest_part}"
 
+
 def _build_traits_summary(profile: CharacterProfile) -> str:
     """Build a compact stable-traits summary for story generation grounding.
 
@@ -277,7 +278,6 @@ def _build_traits_summary(profile: CharacterProfile) -> str:
     if not parts:
         return "(no structured traits available)"
     return "\n".join(parts)
-
 
 
 @dataclass(slots=True, frozen=True)
@@ -967,6 +967,7 @@ class StoryService:
             return (False, None)
 
         return self._evaluate_consistency_verdict(verdict)
+
     async def _collect_generation_context(
         self,
         *,

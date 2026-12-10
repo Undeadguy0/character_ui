@@ -53,6 +53,7 @@ def _as_utc(value: Any) -> Any:
         return value.astimezone(UTC)
     return value
 
+
 class SequencedLLMClient(FakeLLMClient):
     """Fake LLM with sequenced generate_chat outcomes for story flow tests.
 
@@ -280,9 +281,9 @@ async def test_meaningful_gap_generates_story_available_in_api_and_prompt_contex
     assert context["items"]
     titles = [item["title"] for item in context["items"]]
     assert "Утренний кофе" in titles
-    matching = [
-        item for item in context["items"] if item["title"] == "Утренний кофе"
-    ][0]
+    matching = [item for item in context["items"] if item["title"] == "Утренний кофе"][
+        0
+    ]
     assert "кофе" in matching["content"].lower()
     assert matching["participants"] == ["бариста"]
     assert matching["is_intimate"] is False
