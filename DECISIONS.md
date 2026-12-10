@@ -54,6 +54,14 @@
 - **Ограничение**: полный live happy-path с реальным оценщиком/LLM ключом в `.env` не гонялся; валидация на моках (respx / stubs). Нет end-to-end интеграционного теста на retry→no double mood apply.
 - **Новых противоречий спецификации не выявлено.**
 
+### 2026-12-10 — Канонический источник persona для prompt assembly (Feature 003, T018)
+
+- **Решено**: канонический runtime-источник persona — `CharacterProfile.system_prompt` (из БД). `backend/app/prompts/character_system.txt` — только seed/default-контент для первоначального создания `CharacterProfile` (bootstrap); normal reply flow не читает txt-файл напрямую как независимый runtime-источник.
+- **Реализация**: `load_character_system_prompt()` в `backend/app/llm/prompts.py` явно задокументирован как seed-loader (cached). `character_bootstrap.py` использует его только для первичного seed профиля. `build_stub_reply_messages()` принимает опциональный `persona` (каноническое значение от вызывающего, напр. `CharacterProfile.system_prompt`); если `persona` не передан, используется тот же seed-текст как last-resort compatibility fallback (не отдельный runtime-источник, а тот же default seed). Normal reply path в `chat_service` уже передаёт `profile.system_prompt` в `build_reply_messages(...)`.
+- **Почему**: устраняет дублирование/дрейф источников persona (FR-007, research Decision 7), сохраняя совместимость существующих вызовов и bootstrap.
+- **Ограничение/следствие**: fallback-вызовы `build_stub_reply_messages()` без `persona` (когда профиль/настроение недоступны в текущем chat path) используют seed-текст; при будущих изменениях chat path следует передавать `profile.system_prompt` явно.
+- **Затрагивает**: `backend/app/llm/prompts.py`, `backend/app/services/character_bootstrap.py`, `DECISIONS.md` (контекст: `specs/003-character-memory-prompt/research.md` Decision 7).
+
 ## Открытые вопросы
 
 1. ~~**Версия Python.**~~ Закрыто — см. решение выше (3.14).

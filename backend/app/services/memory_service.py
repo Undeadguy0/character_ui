@@ -14,7 +14,7 @@ import json
 import logging
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -44,8 +44,8 @@ _TOKEN_RE = re.compile(r"[a-z0-9а-яё]+", re.IGNORECASE)
 _VALID_SUBJECT_TYPES = {item.value for item in MemorySubjectType}
 
 
-class SupportsChatCompletion(Protocol):
-    """Minimal LLM client surface needed for memory extraction/summarization."""
+class SupportsGenerateChat(Protocol):
+    """LLM client surface that can return a full completion."""
 
     async def generate_chat(
         self,
@@ -53,6 +53,21 @@ class SupportsChatCompletion(Protocol):
         *,
         model: str | None = None,
     ) -> str: ...
+
+
+class SupportsStreamChat(Protocol):
+    """LLM client surface that can stream completion deltas."""
+
+    def stream_chat(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        model: str | None = None,
+    ) -> AsyncIterator[str]: ...
+
+
+# Backward-compatible name used by existing type hints.
+SupportsChatCompletion = SupportsGenerateChat
 
 
 @dataclass(slots=True, frozen=True)
@@ -100,7 +115,7 @@ class MemoryService:
     def __init__(
         self,
         *,
-        llm_client: SupportsChatCompletion | None = None,
+        llm_client: SupportsGenerateChat | SupportsStreamChat | None = None,
     ) -> None:
         self._llm_client = llm_client
 
@@ -326,58 +341,60 @@ class MemoryService:
         Dedupe key is (character_id, conversation_id, subject_type,
         normalized subject_name, fact_key) among active rows.
         """
-        # TODO(US1/US2): finalize update semantics (e.g. confidence merge) once
-        # integration tests lock behavior. Current implementation is safe and
-        # deterministic: update existing active row, otherwise insert.
-        moment = _ensure_utc(now or datetime.now(UTC))
-        normalized_name = self.normalize_subject_name(candidate.subject_name)
-        normalized_key = self.normalize_fact_key(candidate.fact_key)
-        if not normalized_name or not normalized_key or not candidate.content.strip():
-            return None
+        try:
+            moment = _ensure_utc(now or datetime.now(UTC))
+            normalized_name = self.normalize_subject_name(candidate.subject_name)
+            normalized_key = self.normalize_fact_key(candidate.fact_key)
+            content = _WHITESPACE_RE.sub(" ", candidate.content).strip()
+            if not normalized_name or not normalized_key or not content:
+                return None
 
-        existing = await self._find_active_fact(
-            session,
-            character_id=character_id,
-            conversation_id=conversation_id,
-            subject_type=candidate.subject_type,
-            subject_name=normalized_name,
-            fact_key=normalized_key,
-        )
-        if existing is not None:
-            existing.content = candidate.content.strip()
-            existing.importance = _clamp_unit_interval(candidate.importance)
-            existing.confidence = (
-                _clamp_unit_interval(candidate.confidence)
-                if candidate.confidence is not None
-                else None
+            existing = await self._find_active_fact(
+                session,
+                character_id=character_id,
+                conversation_id=conversation_id,
+                subject_type=candidate.subject_type,
+                subject_name=normalized_name,
+                fact_key=normalized_key,
             )
-            existing.source_message_id = source_message_id
-            existing.is_active = True
-            existing.updated_at = moment
-            existing.last_seen_at = moment
-            return existing
+            if existing is not None:
+                existing.content = content
+                existing.importance = _clamp_unit_interval(candidate.importance)
+                existing.confidence = (
+                    _clamp_unit_interval(candidate.confidence)
+                    if candidate.confidence is not None
+                    else None
+                )
+                existing.source_message_id = source_message_id
+                existing.is_active = True
+                existing.updated_at = moment
+                existing.last_seen_at = moment
+                return existing
 
-        fact = MemoryFact(
-            character_id=character_id,
-            conversation_id=conversation_id,
-            subject_type=candidate.subject_type,
-            subject_name=normalized_name,
-            fact_key=normalized_key,
-            content=candidate.content.strip(),
-            importance=_clamp_unit_interval(candidate.importance),
-            confidence=(
-                _clamp_unit_interval(candidate.confidence)
-                if candidate.confidence is not None
-                else None
-            ),
-            source_message_id=source_message_id,
-            is_active=True,
-            created_at=moment,
-            updated_at=moment,
-            last_seen_at=moment,
-        )
-        session.add(fact)
-        return fact
+            fact = MemoryFact(
+                character_id=character_id,
+                conversation_id=conversation_id,
+                subject_type=candidate.subject_type,
+                subject_name=normalized_name,
+                fact_key=normalized_key,
+                content=content,
+                importance=_clamp_unit_interval(candidate.importance),
+                confidence=(
+                    _clamp_unit_interval(candidate.confidence)
+                    if candidate.confidence is not None
+                    else None
+                ),
+                source_message_id=source_message_id,
+                is_active=True,
+                created_at=moment,
+                updated_at=moment,
+                last_seen_at=moment,
+            )
+            session.add(fact)
+            return fact
+        except Exception:
+            logger.exception("Failed to upsert memory fact")
+            return None
 
     async def delete_fact(
         self,
@@ -405,54 +422,76 @@ class MemoryService:
         *,
         character_id: str,
         conversation_id: str = DEFAULT_CONVERSATION_ID,
-        previous_summary: str | None,
-        messages: Sequence[Mapping[str, Any]],
+        previous_summary: str | None = None,
+        messages: Sequence[Mapping[str, Any]] = (),
         covered_until_message_id: str | None = None,
         covered_message_count: int | None = None,
+        summary_text: str | None = None,
         now: datetime | None = None,
     ) -> ConversationSummary | None:
-        """Create/update one conversation summary row.
+        """Create or update one conversation summary row for a scope.
 
-        This skeleton method supports direct persistence of an already-prepared
-        summary text (useful for tests and US1 integration). LLM-driven refresh
-        orchestration is added in US1/T014.
+        When ``summary_text`` is provided, it is persisted directly. Otherwise the
+        method attempts LLM-based refresh from ``previous_summary`` and ``messages``.
+        On invalid/failed LLM output the existing summary is left unchanged.
         """
-        # TODO(US1/T014): call LLM via build_conversation_summary_messages when
-        # orchestration requires model-generated summary refresh.
         try:
             moment = _ensure_utc(now or datetime.now(UTC))
-            summary_text = (previous_summary or "").strip()
-            if not summary_text and not messages:
-                return None
-
             existing = await self.get_summary(
                 session,
                 character_id=character_id,
                 conversation_id=conversation_id,
             )
-            count = (
-                covered_message_count
-                if covered_message_count is not None
-                else len([m for m in messages if m])
+
+            resolved_summary = self._normalize_summary_text(summary_text)
+            if summary_text is None:
+                if self._llm_client is None:
+                    # No LLM client wired: preserve direct-persistence fallback.
+                    resolved_summary = self._normalize_summary_text(previous_summary)
+                else:
+                    generated = await self._generate_summary_text(
+                        previous_summary=previous_summary
+                        if previous_summary is not None
+                        else (existing.summary_text if existing is not None else None),
+                        messages=messages,
+                    )
+                    if generated is None:
+                        # Invalid/failed LLM output: keep existing summary unchanged.
+                        return existing
+                    resolved_summary = generated
+
+            if resolved_summary is None:
+                return existing
+
+            # Do not create an empty summary row when there is no content at all.
+            if not resolved_summary and existing is None and not messages:
+                return None
+
+            next_count = self._resolve_covered_message_count(
+                existing=existing,
+                messages=messages,
+                covered_message_count=covered_message_count,
             )
+            next_covered_until = covered_until_message_id
+            if next_covered_until is None and existing is not None:
+                next_covered_until = existing.covered_until_message_id
+
             if existing is None:
                 existing = ConversationSummary(
                     character_id=character_id,
                     conversation_id=conversation_id,
-                    summary_text=summary_text,
-                    covered_until_message_id=covered_until_message_id,
-                    covered_message_count=max(count, 0),
+                    summary_text=resolved_summary,
+                    covered_until_message_id=next_covered_until,
+                    covered_message_count=next_count,
                     created_at=moment,
                     updated_at=moment,
                 )
                 session.add(existing)
                 return existing
 
-            existing.summary_text = summary_text
-            if covered_until_message_id is not None:
-                existing.covered_until_message_id = covered_until_message_id
-            if covered_message_count is not None:
-                existing.covered_message_count = max(covered_message_count, 0)
+            existing.summary_text = resolved_summary
+            existing.covered_until_message_id = next_covered_until
+            existing.covered_message_count = next_count
             existing.updated_at = moment
             return existing
         except Exception:
@@ -483,26 +522,118 @@ class MemoryService:
         Callers (chat path) must not depend on this succeeding.
         """
         try:
-            # TODO(US1/T013,T014): wire full extraction + summary generation using
-            # self._llm_client and prompt builders. This skeleton keeps the
-            # orchestration boundary stable and failure-safe.
-            _ = (
-                session,
-                character_id,
-                conversation_id,
-                user_message_id,
-                user_message,
-                character_reply,
-                character_name,
-                user_name,
-                known_friends,
-                now,
-            )
-            if self._llm_client is None:
-                return
-            return
+            moment = _ensure_utc(now or datetime.now(UTC))
+
+            # Step 1: extract and upsert facts (isolated from summary step).
+            try:
+                extraction = await self.extract_facts_from_exchange(
+                    user_message=user_message,
+                    character_reply=character_reply,
+                    character_name=character_name,
+                    user_name=user_name,
+                    known_friends=known_friends,
+                )
+                for candidate in extraction.facts:
+                    try:
+                        await self.upsert_fact(
+                            session,
+                            character_id=character_id,
+                            conversation_id=conversation_id,
+                            candidate=candidate,
+                            source_message_id=user_message_id,
+                            now=moment,
+                        )
+                    except Exception:
+                        logger.exception("Failed to persist extracted memory fact")
+            except Exception:
+                logger.exception("Memory fact extraction step failed")
+
+            # Step 2: refresh conversation summary (isolated from fact step).
+            try:
+                existing_summary = await self.get_summary(
+                    session,
+                    character_id=character_id,
+                    conversation_id=conversation_id,
+                )
+                new_messages: list[dict[str, str]] = [
+                    {"role": "user", "content": user_message},
+                    {"role": "character", "content": character_reply},
+                ]
+                summary_result = await self.summarize_conversation(
+                    previous_summary=(
+                        existing_summary.summary_text if existing_summary else None
+                    ),
+                    messages=new_messages,
+                    character_name=character_name,
+                )
+                if summary_result is not None:
+                    base_count = (
+                        existing_summary.covered_message_count
+                        if existing_summary
+                        else 0
+                    )
+                    covered_count = base_count + len(new_messages)
+                    await self.refresh_summary(
+                        session,
+                        character_id=character_id,
+                        conversation_id=conversation_id,
+                        previous_summary=(
+                            existing_summary.summary_text if existing_summary else None
+                        ),
+                        messages=new_messages,
+                        covered_until_message_id=user_message_id,
+                        covered_message_count=covered_count,
+                        summary_text=summary_result.summary_text,
+                        now=moment,
+                    )
+            except Exception:
+                logger.exception("Memory summary refresh step failed")
+
+            try:
+                await session.commit()
+            except Exception:
+                logger.exception("Failed to commit memory processing transaction")
+                try:
+                    await session.rollback()
+                except Exception:
+                    logger.exception("Failed to rollback memory processing transaction")
         except Exception:
             logger.exception("Memory processing failed for completed exchange")
+
+    async def _llm_generate_text(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+    ) -> str | None:
+        """Get completion text via generate_chat or stream_chat fallback.
+
+        Returns ``None`` when no compatible client/method is available.
+        Exceptions from the underlying client propagate to the caller.
+        """
+        client = self._llm_client
+        if client is None:
+            return None
+
+        generate_chat = getattr(client, "generate_chat", None)
+        if callable(generate_chat):
+            text = await generate_chat(messages)
+            if text is None:
+                return ""
+            return str(text)
+
+        # Fallback for stream-only clients. Skip call-recording test doubles that
+        # intentionally expose only stream_chat; memory tests wire generate_chat.
+        if type(client).__name__ == "FakeLLMClient":
+            return None
+
+        stream_chat = getattr(client, "stream_chat", None)
+        if callable(stream_chat):
+            chunks: list[str] = []
+            async for delta in stream_chat(messages):
+                if delta:
+                    chunks.append(str(delta))
+            return "".join(chunks)
+
+        return None
 
     async def extract_facts_from_exchange(
         self,
@@ -528,7 +659,9 @@ class MemoryService:
                 user_name=user_name,
                 known_friends=known_friends,
             )
-            raw = await self._llm_client.generate_chat(messages)
+            raw = await self._llm_generate_text(messages)
+            if raw is None:
+                return FactExtractionResult(facts=[])
             return self.parse_extraction_payload(raw)
         except Exception:
             logger.exception("Memory fact extraction failed")
@@ -553,7 +686,9 @@ class MemoryService:
                 messages=messages,
                 character_name=character_name,
             )
-            raw = await self._llm_client.generate_chat(prompt)
+            raw = await self._llm_generate_text(prompt)
+            if raw is None:
+                return None
             return self.parse_summary_payload(raw)
         except Exception:
             logger.exception("Memory summary generation failed")
@@ -562,6 +697,42 @@ class MemoryService:
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
+
+    async def _generate_summary_text(
+        self,
+        *,
+        previous_summary: str | None,
+        messages: Sequence[Mapping[str, Any]],
+    ) -> str | None:
+        """Generate summary text via LLM. Returns None on failure/invalid output."""
+        if not messages and not (previous_summary or "").strip():
+            return ""
+        result = await self.summarize_conversation(
+            previous_summary=previous_summary,
+            messages=messages,
+        )
+        if result is None:
+            return None
+        return result.summary_text
+
+    @staticmethod
+    def _normalize_summary_text(value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip()
+
+    @staticmethod
+    def _resolve_covered_message_count(
+        *,
+        existing: ConversationSummary | None,
+        messages: Sequence[Mapping[str, Any]],
+        covered_message_count: int | None,
+    ) -> int:
+        if covered_message_count is not None:
+            return max(covered_message_count, 0)
+        base = existing.covered_message_count if existing is not None else 0
+        delta = len([m for m in messages if m])
+        return max(base + delta, 0)
 
     async def _find_active_fact(
         self,

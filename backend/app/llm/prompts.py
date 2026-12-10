@@ -1,8 +1,14 @@
-"""Prompt loading and thin compatibility wrapper for reply message assembly.
+"""Prompt templates and seed-persona helpers for reply message assembly.
 
 Canonical 3-layer assembly lives in ``app.services.prompt_builder``. This module
 keeps feature-001 imports working: ``load_character_system_prompt`` and
 ``build_stub_reply_messages``.
+
+Persona source rule (feature 003 / FR-007): ``CharacterProfile.system_prompt``
+is the canonical runtime persona used by normal reply flow. The bundled
+``character_system.txt`` file is only the default seed text used when creating
+the initial profile; runtime code should not treat the file as an independent
+persona source.
 
 It also provides pure prompt builders for memory extraction and conversation
 summary refresh (feature 003). These builders return message payloads only and
@@ -81,23 +87,42 @@ CONVERSATION_SUMMARY_SYSTEM_PROMPT = (
 
 @lru_cache(maxsize=1)
 def load_character_system_prompt() -> str:
-    """Load the fixed stub persona system prompt from ``character_system.txt``."""
+    """Load the default seed persona text from ``character_system.txt``.
+
+    This is seed/bootstrap content only. Normal reply flow must use
+    ``CharacterProfile.system_prompt`` as the canonical runtime persona source.
+    """
     return _CHARACTER_SYSTEM_PATH.read_text(encoding="utf-8").strip()
+
+
+def get_default_persona_seed() -> str:
+    """Return the default persona seed text (alias for bootstrap/compatibility)."""
+    return load_character_system_prompt()
 
 
 def build_stub_reply_messages(
     history: Sequence[Mapping[str, str]],
     user_message: str,
+    persona: str | None = None,
 ) -> list[dict[str, str]]:
     """Build reply messages via the canonical prompt builder.
 
-    Uses the stub persona from ``character_system.txt`` and a neutral mood
-    (default baselines) so existing callers keep working without a mood vector.
+    Compatibility wrapper for callers that do not have full profile/mood context.
+    When ``persona`` is provided, it is used as-is (the caller should pass
+    ``CharacterProfile.system_prompt`` for normal runtime replies). When omitted,
+    the bundled seed persona text is used as a last-resort fallback so existing
+    callers remain compatible; this fallback is not an independent runtime persona
+    source, only the same default seed content used for bootstrap.
     """
+    persona_text = (
+        persona.strip()
+        if persona is not None and persona.strip()
+        else load_character_system_prompt()
+    )
     return build_reply_messages(
         history=history,
         user_message=user_message,
-        persona=load_character_system_prompt(),
+        persona=persona_text,
         mood=None,
     )
 

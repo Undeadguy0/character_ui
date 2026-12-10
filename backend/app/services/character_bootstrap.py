@@ -1,4 +1,9 @@
-"""Idempotent default character profile and mood seed for app startup."""
+"""Idempotent default character profile and mood seed for app startup.
+
+The default persona text is seeded from the bundled ``character_system.txt``
+file only when creating the initial ``CharacterProfile``. Runtime reply flow
+must read persona from ``CharacterProfile.system_prompt`` (canonical source).
+"""
 
 from __future__ import annotations
 
@@ -25,7 +30,7 @@ DEFAULT_CHARACTER_NAME = "Мира"
 
 
 def _build_default_profile(*, now: datetime) -> CharacterProfile:
-    """Build the default ``CharacterProfile`` from DECISIONS #7 and the prompt file."""
+    """Build the default ``CharacterProfile`` seeded from the default prompt text."""
     system_prompt = load_character_system_prompt()
     return CharacterProfile(
         id=DEFAULT_CHARACTER_ID,
@@ -108,7 +113,7 @@ async def _ensure_default_character(session: AsyncSession, *, now: datetime) -> 
         session.add(profile)
         created_profile = True
         logger.info(
-            "Seeded default CharacterProfile id=%s from character_system.txt",
+            "Seeded default CharacterProfile id=%s from default persona seed text",
             DEFAULT_CHARACTER_ID,
         )
 

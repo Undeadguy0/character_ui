@@ -53,18 +53,18 @@ description: "Task list for feature 003-character-memory-prompt"
 
 ### Tests for User Story 1
 
-- [ ] T010 [P] [US1] Add unit tests for prompt block ordering, memory block content, and empty stories/news slots in backend/tests/unit/test_prompt_builder.py
-- [ ] T011 [P] [US1] Add unit tests for fact extraction JSON parsing/validation and relevance selection (keyword/importance/recency, bounded top-N) in backend/tests/unit/test_memory_service.py
-- [ ] T012 [P] [US1] Add integration test for extract-store-use flow (fact appears in later reply context; no full raw history by default) in backend/tests/integration/test_memory_flow.py
+- [X] T010 [P] [US1] Add unit tests for prompt block ordering, memory block content, and empty stories/news slots in backend/tests/unit/test_prompt_builder.py
+- [X] T011 [P] [US1] Add unit tests for fact extraction JSON parsing/validation and relevance selection (keyword/importance/recency, bounded top-N) in backend/tests/unit/test_memory_service.py
+- [X] T012 [P] [US1] Add integration test for extract-store-use flow (fact appears in later reply context; no full raw history by default) in backend/tests/integration/test_memory_flow.py
 
 ### Implementation for User Story 1
 
-- [ ] T013 [US1] Implement LLM fact extraction in backend/app/services/memory_service.py: build exchange payload (user message + character reply), call existing OpenAI-compatible client, parse strict JSON, skip invalid/ambiguous facts, and persist valid `MemoryFact` rows attributed to user/character/friend
-- [ ] T014 [US1] Implement conversation summary refresh in backend/app/services/memory_service.py: create/update one `ConversationSummary` per character/conversation scope from previous summary plus newly completed messages; keep summary compact and safe on invalid LLM output
-- [ ] T015 [US1] Implement relevant memory selection in backend/app/services/memory_service.py (deterministic score: current-message overlap + subject match + importance + recency; bounded limit with safe fallback) and return prompt-ready memory block data
-- [ ] T016 [US1] Integrate memory context into reply assembly in backend/app/services/chat_service.py: load relevant facts/summary for current conversation and pass them to `build_reply_messages(...)` so prompt includes memory block and bounded recent window (not full raw history)
-- [ ] T017 [US1] Hook post-reply memory processing in backend/app/services/chat_service.py after completed reply persistence: schedule `asyncio.create_task` using a fresh session (`async_session_factory`) to run extraction + summary refresh for the completed exchange without awaiting in SSE path
-- [ ] T018 [US1] Align persona source to remove runtime duplication in backend/app/services/character_bootstrap.py and backend/app/llm/prompts.py so normal reply flow uses `CharacterProfile.system_prompt` as canonical runtime persona and `backend/app/prompts/character_system.txt` is seed/default content only (record final decision in DECISIONS.md)
+- [X] T013 [US1] Implement LLM fact extraction in backend/app/services/memory_service.py: build exchange payload (user message + character reply), call existing OpenAI-compatible client, parse strict JSON, skip invalid/ambiguous facts, and persist valid `MemoryFact` rows attributed to user/character/friend
+- [X] T014 [US1] Implement conversation summary refresh in backend/app/services/memory_service.py: create/update one `ConversationSummary` per character/conversation scope from previous summary plus newly completed messages; keep summary compact and safe on invalid LLM output
+- [X] T015 [US1] Implement relevant memory selection in backend/app/services/memory_service.py (deterministic score: current-message overlap + subject match + importance + recency; bounded limit with safe fallback) and return prompt-ready memory block data
+- [X] T016 [US1] Integrate memory context into reply assembly in backend/app/services/chat_service.py: load relevant facts/summary for current conversation and pass them to `build_reply_messages(...)` so prompt includes memory block and bounded recent window (not full raw history)
+- [X] T017 [US1] Hook post-reply memory processing in backend/app/services/chat_service.py after completed reply persistence: schedule `asyncio.create_task` using a fresh session (`async_session_factory`) to run extraction + summary refresh for the completed exchange without awaiting in SSE path
+- [X] T018 [US1] Align persona source to remove runtime duplication in backend/app/services/character_bootstrap.py and backend/app/llm/prompts.py so normal reply flow uses `CharacterProfile.system_prompt` as canonical runtime persona and `backend/app/prompts/character_system.txt` is seed/default content only (record final decision in DECISIONS.md)
 
 **Checkpoint**: User Story 1 is independently functional - facts/summaries are captured and used in later replies
 

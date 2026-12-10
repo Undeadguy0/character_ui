@@ -174,3 +174,169 @@ def test_unsupported_history_role_raises() -> None:
     """Unknown history roles are rejected (same contract as feature-001 prompts)."""
     with pytest.raises(ValueError, match="role"):
         _build(history=[{"role": "system", "content": "sneaky"}])
+
+
+def _memory_message(messages: Sequence[Mapping[str, str]]) -> Mapping[str, str]:
+    """Memory block: system message containing the memory heading."""
+    matches = [
+        m for m in _system_messages(messages) if "Память персонажа:" in m["content"]
+    ]
+    assert len(matches) == 1, "memory must be exactly one system message"
+    return matches[0]
+
+
+def _stories_message(messages: Sequence[Mapping[str, str]]) -> Mapping[str, str]:
+    """Stories slot: reserved feature-004 system placeholder/block."""
+    matches = [
+        m
+        for m in _system_messages(messages)
+        if "Сюжетные истории (слот, feature 004):" in m["content"]
+    ]
+    assert len(matches) == 1, "stories slot must be exactly one system message"
+    return matches[0]
+
+
+def _news_message(messages: Sequence[Mapping[str, str]]) -> Mapping[str, str]:
+    """News slot: reserved feature-005 system placeholder/block."""
+    matches = [
+        m
+        for m in _system_messages(messages)
+        if "Новости (слот, feature 005):" in m["content"]
+    ]
+    assert len(matches) == 1, "news slot must be exactly one system message"
+    return matches[0]
+
+
+def test_prompt_block_order_persona_mood_memory_stories_news_history_user() -> None:
+    """Prompt blocks follow the required order before recent history and user turn."""
+    history = [
+        {"role": "user", "content": "Старое сообщение 1"},
+        {"role": "character", "content": "Старый ответ 1"},
+        {"role": "user", "content": "Старое сообщение 2"},
+        {"role": "character", "content": "Старый ответ 2"},
+    ]
+    messages = build_reply_messages(
+        history=history,
+        user_message="Текущее сообщение",
+        persona=_PERSONA,
+        mood=_MOOD,
+        memory_facts=[
+            {
+                "subject_type": "user",
+                "subject_name": "Аня",
+                "content": "любит чай",
+            }
+        ],
+        memory_summary="Пользователь и персонаж уже обсуждали чай.",
+        stories=None,
+        news=None,
+        max_history_messages=10,
+    )
+
+    persona_msg = _persona_message(messages)
+    mood_msg = _mood_message(messages)
+    memory_msg = _memory_message(messages)
+    stories_msg = _stories_message(messages)
+    news_msg = _news_message(messages)
+
+    persona_idx = messages.index(dict(persona_msg))
+    mood_idx = messages.index(dict(mood_msg))
+    memory_idx = messages.index(dict(memory_msg))
+    stories_idx = messages.index(dict(stories_msg))
+    news_idx = messages.index(dict(news_msg))
+
+    assert persona_idx < mood_idx < memory_idx < stories_idx < news_idx
+
+    non_system = [m for m in messages if m["role"] != "system"]
+    assert non_system == [
+        {"role": "user", "content": "Старое сообщение 1"},
+        {"role": "assistant", "content": "Старый ответ 1"},
+        {"role": "user", "content": "Старое сообщение 2"},
+        {"role": "assistant", "content": "Старый ответ 2"},
+        {"role": "user", "content": "Текущее сообщение"},
+    ]
+    assert messages[news_idx + 1 :] == non_system
+
+
+def test_memory_block_includes_relevant_facts_and_summary() -> None:
+    """Memory block contains relevant facts and past-conversation summary."""
+    messages = build_reply_messages(
+        history=[],
+        user_message="Напомни, что я люблю?",
+        persona=_PERSONA,
+        mood=_MOOD,
+        memory_facts=[
+            {
+                "subject_type": "user",
+                "subject_name": "Пользователь",
+                "content": "любит зелёный чай",
+            },
+            "персонаж обещал рекомендовать новые сорта чая",
+        ],
+        memory_summary="Ранее пользователь говорил, что пьёт чай по утрам.",
+    )
+
+    memory_content = _memory_message(messages)["content"]
+    assert "Релевантные факты:" in memory_content
+    assert "любит зелёный чай" in memory_content
+    assert "персонаж обещал рекомендовать новые сорта чая" in memory_content
+    assert "Краткое содержание прошлых разговоров:" in memory_content
+    assert "Ранее пользователь говорил, что пьёт чай по утрам." in memory_content
+
+
+def test_stories_and_news_slots_are_present_and_explicitly_empty() -> None:
+    """Stories/news slots are present as explicit reserved empty placeholders."""
+    messages = build_reply_messages(
+        history=[],
+        user_message="Привет",
+        persona=_PERSONA,
+        mood=_MOOD,
+        memory_facts=None,
+        memory_summary=None,
+        stories=None,
+        news=None,
+    )
+
+    stories_content = _stories_message(messages)["content"]
+    news_content = _news_message(messages)["content"]
+
+    assert "Сюжетные истории (слот, feature 004):" in stories_content
+    assert "(пока нет)" in stories_content
+    assert "Новости (слот, feature 005):" in news_content
+    assert "(пока нет)" in news_content
+
+
+def test_full_raw_history_not_injected_when_exceeding_default_window() -> None:
+    """Only the bounded recent window is included when history exceeds default 10."""
+    history = [
+        {"role": "user" if index % 2 == 0 else "character", "content": f"msg-{index}"}
+        for index in range(1, 13)  # 12 messages, older than default window
+    ]
+
+    messages = build_reply_messages(
+        history=history,
+        user_message="текущее",
+        persona=_PERSONA,
+        mood=_MOOD,
+    )
+
+    non_system = [m for m in messages if m["role"] != "system"]
+    contents = [m["content"] for m in non_system]
+
+    # Default window is 10: oldest two raw messages must be excluded.
+    assert "msg-1" not in contents
+    assert "msg-2" not in contents
+    assert contents[:10] == [
+        "msg-3",
+        "msg-4",
+        "msg-5",
+        "msg-6",
+        "msg-7",
+        "msg-8",
+        "msg-9",
+        "msg-10",
+        "msg-11",
+        "msg-12",
+    ]
+    assert contents[-1] == "текущее"
+    assert len(non_system) == 11  # 10 recent history + current user message

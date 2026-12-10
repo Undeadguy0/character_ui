@@ -113,3 +113,31 @@ class LLMClient:
         except Exception as exc:
             # Catch-all so httpx/network details cannot leak the API key.
             raise self._wrap_error(exc) from None
+
+    async def generate_chat(
+        self,
+        messages: Sequence[ChatMessage],
+        *,
+        model: str | None = None,
+    ) -> str:
+        """Return a full chat completion text (non-streaming).
+
+        ``messages`` items are OpenAI-style dicts (at least ``role`` / ``content``).
+        """
+        try:
+            completion = await self._client.chat.completions.create(
+                model=model or self._model,
+                messages=list(messages),  # type: ignore[arg-type]
+            )
+        except OpenAIError as exc:
+            raise self._wrap_error(exc) from None
+        except Exception as exc:
+            # Catch-all so httpx/network details cannot leak the API key.
+            raise self._wrap_error(exc) from None
+
+        choices = getattr(completion, "choices", None) or []
+        if not choices:
+            return ""
+        message = getattr(choices[0], "message", None)
+        content = getattr(message, "content", None)
+        return content or ""

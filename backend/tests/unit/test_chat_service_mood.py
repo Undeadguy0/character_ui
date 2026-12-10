@@ -20,6 +20,7 @@ from app.evaluator.fallback import SafeEvaluationOutcome
 from app.models.message import Message as MessageModel
 from app.models.message import MessageRole
 from app.services.chat_service import ChatService
+from app.services.memory_service import MemoryContext, MemoryService
 from app.services.mood_service import MoodService
 from app.services.prompt_builder import (
     build_reply_messages as real_build_reply_messages,
@@ -99,6 +100,21 @@ class RecordingMoodService(MoodService):
         return await super().apply_decay(state, profile, now)
 
 
+class NoOpMemoryService(MemoryService):
+    """No-op memory service to keep this test focused on reply pipeline order."""
+
+    def __init__(self) -> None:
+        super().__init__(llm_client=None)
+
+    async def load_memory_context(self, *args: Any, **kwargs: Any) -> MemoryContext:
+        del args, kwargs
+        return MemoryContext(facts=[], summary_text=None)
+
+    async def process_completed_exchange(self, *args: Any, **kwargs: Any) -> None:
+        del args, kwargs
+        return None
+
+
 async def test_reply_pipeline_order_persist_decay_evaluate_prompt_llm(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
@@ -130,6 +146,7 @@ async def test_reply_pipeline_order_persist_decay_evaluate_prompt_llm(
         llm_client=llm,
         mood_service=mood_service,
         safe_evaluator=safe_evaluator,
+        memory_service=NoOpMemoryService(),
     )
 
     user_message = await service.create_user_message("Мне сегодня радостно!")

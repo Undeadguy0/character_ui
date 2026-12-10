@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.evaluator.base import EvaluationInput
 from app.evaluator.fallback import EvaluatorFailureReason, SafeEmotionEvaluator
@@ -18,9 +20,12 @@ from app.models.message import Message as MessageModel
 from app.schemas.chat import ErrorObject
 from app.schemas.chat import Message as MessageDTO
 from app.services.character_bootstrap import ensure_default_character
+from app.services.memory_service import MemoryContext, MemoryService
 from app.services.mood_service import MoodService, mood_vector_from_state
 from app.services.prompt_builder import build_reply_messages
 from app.utils import sse
+
+logger = logging.getLogger(__name__)
 
 REPLY_GENERATION_FAILED_CODE = "reply_generation_failed"
 REPLY_GENERATION_FAILED_MESSAGE = "Не удалось получить ответ. Попробуйте ещё раз."
@@ -78,11 +83,15 @@ class ChatService:
         llm_client: SupportsStreamChat,
         mood_service: MoodService | None = None,
         safe_evaluator: SafeEmotionEvaluator | None = None,
+        memory_service: MemoryService | None = None,
     ) -> None:
         self._session = session
         self._llm_client = llm_client
         self._mood_service = mood_service
         self._safe_evaluator = safe_evaluator
+        self._memory_service = memory_service or MemoryService(
+            llm_client=llm_client,  # type: ignore[arg-type]
+        )
         # Set during reply streaming when the safe evaluator reports failure (US4).
         self.assessment_unavailable: bool = False
         self.assessment_unavailable_reason: EvaluatorFailureReason | None = None
@@ -243,6 +252,16 @@ class ChatService:
             await self._session.commit()
             await self._session.refresh(reply)
 
+            # Post-reply memory processing runs in background and must never
+            # delay or break the visible reply path.
+            self._schedule_memory_processing(
+                character_id=DEFAULT_CHARACTER_ID,
+                conversation_id=user_message.conversation_id,
+                user_message_id=user_message.id,
+                user_message=user_message.content,
+                character_reply=content,
+            )
+
             yield sse.reply_completed(
                 message_id=user_message.id,
                 reply_message_id=reply.id,
@@ -261,13 +280,41 @@ class ChatService:
         mood_service = self._mood_service
         safe_evaluator = self._safe_evaluator
         if mood_service is None or safe_evaluator is None:
-            return build_stub_reply_messages(history, user_message.content)
+            persona, memory_context = await self._load_persona_and_memory(
+                user_message=user_message,
+            )
+            return (
+                build_stub_reply_messages(
+                    history,
+                    user_message.content,
+                    persona=persona,
+                )
+                if persona is None
+                else build_reply_messages(
+                    history=history,
+                    user_message=user_message.content,
+                    persona=persona,
+                    mood=None,
+                    memory_facts=cast(
+                        "Sequence[Mapping[str, object] | str] | None",
+                        memory_context.facts,
+                    ),
+                    memory_summary=memory_context.summary_text,
+                )
+            )
 
         now = datetime.now(UTC)
         await ensure_default_character(self._session, now=now)
         profile = await self._session.get(CharacterProfile, DEFAULT_CHARACTER_ID)
         if profile is None:
-            return build_stub_reply_messages(history, user_message.content)
+            persona, memory_context = await self._load_persona_and_memory(
+                user_message=user_message,
+            )
+            return build_stub_reply_messages(
+                history,
+                user_message.content,
+                persona=persona,
+            )
 
         state = await mood_service.get_or_create_state(DEFAULT_CHARACTER_ID, now=now)
         state = await mood_service.apply_decay(state, profile, now)
@@ -297,12 +344,128 @@ class ChatService:
                 )
                 mood_vector = apply_result.mood
 
+        memory_context = await self._load_memory_context_safe(user_message)
+
         return build_reply_messages(
             history=history,
             user_message=user_message.content,
             persona=profile.system_prompt,
             mood=mood_vector,
+            memory_facts=cast(
+                "Sequence[Mapping[str, object] | str] | None",
+                memory_context.facts,
+            ),
+            memory_summary=memory_context.summary_text,
         )
+
+    async def _load_persona_and_memory(
+        self,
+        *,
+        user_message: MessageModel,
+    ) -> tuple[str | None, MemoryContext]:
+        """Load canonical persona (if available) and memory for fallback paths."""
+        persona: str | None = None
+        try:
+            profile = await self._session.get(CharacterProfile, DEFAULT_CHARACTER_ID)
+            if profile is not None and profile.system_prompt.strip():
+                persona = profile.system_prompt
+        except Exception:
+            logger.exception("Failed to load character profile for prompt fallback")
+        memory_context = await self._load_memory_context_safe(user_message)
+        return persona, memory_context
+
+    async def _load_memory_context_safe(
+        self,
+        user_message: MessageModel,
+    ) -> MemoryContext:
+        """Load relevant memory context; never raise into the chat path."""
+        try:
+            return await self._memory_service.load_memory_context(
+                self._session,
+                character_id=DEFAULT_CHARACTER_ID,
+                conversation_id=user_message.conversation_id,
+                current_message=user_message.content,
+            )
+        except Exception:
+            logger.exception("Memory context load failed; continuing without memory")
+            return MemoryContext(facts=[], summary_text=None)
+
+    def _schedule_memory_processing(
+        self,
+        *,
+        character_id: str,
+        conversation_id: str,
+        user_message_id: str,
+        user_message: str,
+        character_reply: str,
+    ) -> None:
+        """Schedule post-reply memory extraction/summary without blocking reply."""
+        try:
+            task = asyncio.create_task(
+                self._run_memory_processing_task(
+                    character_id=character_id,
+                    conversation_id=conversation_id,
+                    user_message_id=user_message_id,
+                    user_message=user_message,
+                    character_reply=character_reply,
+                )
+            )
+            task.add_done_callback(self._consume_memory_task_result)
+        except Exception:
+            logger.exception("Failed to schedule memory processing task")
+
+    @staticmethod
+    def _consume_memory_task_result(task: asyncio.Task[None]) -> None:
+        """Consume background task exceptions to avoid unhandled task warnings."""
+        try:
+            task.result()
+        except asyncio.CancelledError:
+            return
+        except Exception:
+            logger.exception("Memory processing background task failed")
+
+    async def _run_memory_processing_task(
+        self,
+        *,
+        character_id: str,
+        conversation_id: str,
+        user_message_id: str,
+        user_message: str,
+        character_reply: str,
+    ) -> None:
+        """Run memory extraction/summary in a fresh session (background)."""
+        try:
+            bind = self._session.bind
+            if bind is None:
+                logger.warning("Memory processing skipped: no session bind available")
+                return
+            session_factory = async_sessionmaker(
+                bind,
+                class_=AsyncSession,
+                expire_on_commit=False,
+            )
+            async with session_factory() as session:
+                try:
+                    await self._memory_service.process_completed_exchange(
+                        session,
+                        character_id=character_id,
+                        conversation_id=conversation_id,
+                        user_message_id=user_message_id,
+                        user_message=user_message,
+                        character_reply=character_reply,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Memory processing failed inside background task session"
+                    )
+                    try:
+                        await session.rollback()
+                    except Exception:
+                        logger.exception(
+                            "Memory processing rollback failed in background task"
+                        )
+        except Exception:
+            logger.exception("Memory processing background task could not run")
 
     async def _mark_reply_failed(self, reply: MessageModel) -> None:
         """Persist failed status; discard any partial buffered content."""
@@ -330,7 +493,10 @@ class ChatService:
     async def _latest_reply_for(self, user_message_id: str) -> MessageModel | None:
         stmt = (
             select(MessageModel)
-            .where(MessageModel.reply_to_message_id == user_message_id)
+            .where(
+                MessageModel.role == MessageRole.CHARACTER,
+                MessageModel.reply_to_message_id == user_message_id,
+            )
             .order_by(MessageModel.created_at.desc(), MessageModel.id.desc())
             .limit(1)
         )
@@ -340,7 +506,7 @@ class ChatService:
         stmt = (
             select(MessageModel)
             .where(MessageModel.conversation_id == DEFAULT_CONVERSATION_ID)
-            .order_by(MessageModel.created_at, MessageModel.id)
+            .order_by(MessageModel.created_at.asc(), MessageModel.id.asc())
         )
         result = await self._session.scalars(stmt)
         return list(result.all())
@@ -350,32 +516,34 @@ class ChatService:
         *,
         user_message_id: str,
     ) -> list[dict[str, str]]:
-        """Prior completed turns, excluding the current user message and its replies."""
+        """Return completed messages before the target user message."""
+        rows = await self._load_messages()
         history: list[dict[str, str]] = []
-        for row in await self._load_messages():
+        for row in rows:
             if row.id == user_message_id:
-                continue
-            if row.reply_to_message_id == user_message_id:
-                continue
+                break
             if row.status != MessageStatus.COMPLETED:
                 continue
-            history.append({"role": str(row.role), "content": row.content})
+            if row.role not in (MessageRole.USER, MessageRole.CHARACTER):
+                continue
+            history.append({"role": row.role.value, "content": row.content})
         return history
 
     @staticmethod
-    def _to_dto(row: MessageModel) -> MessageDTO:
+    def _to_dto(message: MessageModel) -> MessageDTO:
         error: ErrorObject | None = None
-        if row.error_code is not None:
+        if message.error_code is not None or message.error_message is not None:
             error = ErrorObject(
-                code=row.error_code,
-                message=row.error_message or "",
+                code=message.error_code or "unknown_error",
+                message=message.error_message or "Произошла ошибка.",
             )
+
         return MessageDTO(
-            id=row.id,
-            role=row.role.value,  # type: ignore[arg-type]
-            content=row.content,
-            status=row.status.value,  # type: ignore[arg-type]
-            reply_to_message_id=row.reply_to_message_id,
+            id=message.id,
+            role=message.role.value,
+            content=message.content,
+            status=message.status.value,
+            created_at=message.created_at,
+            reply_to_message_id=message.reply_to_message_id,
             error=error,
-            created_at=row.created_at,
         )
