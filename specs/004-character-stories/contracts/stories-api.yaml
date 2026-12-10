@@ -1,0 +1,183 @@
+openapi: 3.1.0
+info:
+  title: Character Stories Timeline API
+  version: 0.1.0
+  description: |
+    Client-facing timeline API for fictional character life stories (feature 004).
+    Stories are separate from verifiable news items and are always marked as fiction.
+servers:
+  - url: http://localhost:8000
+paths:
+  /api/stories:
+    get:
+      summary: List character timeline stories
+      description: |
+        Returns stored fictional life-story timeline entries for the default character.
+        Results are timeline entries only (no news items). Ordered chronologically by
+        happened_at ascending (tie-breaker: created_at ascending).
+      operationId: listStories
+      parameters:
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+          description: Maximum number of timeline entries to return.
+      responses:
+        '200':
+          description: Timeline entries (may be empty).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoryTimelineResponse'
+        '500':
+          description: Unexpected server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/stories/generate:
+    post:
+      summary: Generate life stories for elapsed gap
+      description: |
+        Triggers idempotent life-story generation for the elapsed time since the
+        previous user interaction. Intended for session resume / manual testing.
+        No background ticks. If no meaningful gap exists or gap was already
+        processed, returns an empty created list without error.
+      operationId: generateStories
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StoryGenerateRequest'
+      responses:
+        '200':
+          description: Generation result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoryGenerateResponse'
+        '422':
+          description: Invalid request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Unexpected server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    StoryTimelineResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoryEvent'
+
+    StoryGenerateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        now:
+          type: string
+          format: date-time
+          description: |
+            Optional test/debug override for current time (UTC ISO-8601).
+            Production clients normally omit it.
+
+    StoryGenerateResponse:
+      type: object
+      required: [created, skipped_reason, items]
+      properties:
+        created:
+          type: integer
+          minimum: 0
+          description: Number of newly stored timeline entries.
+        skipped_reason:
+          type: string
+          nullable: true
+          description: |
+            Reason generation was skipped (e.g. no_previous_interaction,
+            gap_too_small, already_processed). Null when generation ran.
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoryEvent'
+          description: Newly created timeline entries (empty when skipped/none).
+
+    StoryEvent:
+      type: object
+      required:
+        - id
+        - character_id
+        - happened_at
+        - title
+        - content
+        - is_fiction
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        character_id:
+          type: string
+        happened_at:
+          type: string
+          format: date-time
+          description: When the fictional event happened.
+        gap_start_at:
+          type: string
+          format: date-time
+          nullable: true
+        gap_end_at:
+          type: string
+          format: date-time
+          nullable: true
+        title:
+          type: string
+        content:
+          type: string
+          description: Fictional story text.
+        is_fiction:
+          type: boolean
+          const: true
+          description: Always true. Timeline stories are fictional, not news.
+        participants:
+          type: array
+          items:
+            type: string
+          default: []
+        contradiction_note:
+          type: string
+          nullable: true
+          description: Present when an intentional contradiction was explained in-story.
+        mood_effect_summary:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
