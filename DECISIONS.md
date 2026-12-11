@@ -97,6 +97,12 @@
 
 9. ~~**Порядок выдачи журнала.**~~ **Решено (2026-12-09, clarify feature 002): вариант A — newest first (reverse chronological)** с параметром `limit` для старых записей. Это канонический порядок API `/api/mood/journal`; при обновлении `ТЗ.md`/`STRUCTURE.md` зафиксировать. Для отладки хронологический порядок можно получить, отсортировав результат на клиенте (отдельного параметра `order` не вводим — вариант C отклонён).
 
+## Открытые вопросы (Feature 007/008, требуется решение пользователя)
+
+10. **Оценщик Jev через System One (Feature 007).** Требуется выбрать модель (`jev-1.14` / `jev-1.13-free`), тип вопросов (`score` / пары `noul`), агрегацию confidence, имя провайдера, судьбу старого `jev_client.py` и временную политику `EVALUATOR_ENABLED`. См. `specs/007-jev-systemone-evaluator/spec.md`, раздел 6.
+
+11. **Несколько персонажей и чатов + мета-блок персонажа (Feature 008).** Требуется решить: способ создания (API/UI), обязательные поля, структуру города/друзей (отдельные поля vs текст lore), разделение mood/memory/stories/news/style по `character_id`, политику удаления, судьбу `/api/chat/*`, имя демо-персонажа и кто редактирует lore. См. `specs/008-multi-character-and-conversations/spec.md`, раздел 6. До решения код не писать.
+
 ### 2026-12-10 — Post-reply memory processing is non-blocking and uses a fresh DB session (Feature 003)
 
 - **Решено**: обработка памяти после завершённого обмена планируется как фоновая задача (`asyncio.create_task`) после сохранения завершённого ответа персонажа (commit) и не ожидается в SSE-пути ответа. Задача создаёт отдельную `AsyncSession` через `async_sessionmaker(bind=request_session.bind, expire_on_commit=False)`, чтобы использовать тот же engine/bind (совместимость с test override) и не зависеть от закрытия request-scoped сессии. Исключения задачи логируются/поглощаются (`add_done_callback`), при внутренней ошибке выполняется rollback; путь чата не блокируется и не ломается.
