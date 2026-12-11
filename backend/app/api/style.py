@@ -23,6 +23,8 @@ from app.schemas.style import (
     StyleProfileResponse,
     StyleRequestRequest,
     StyleRequestResponse,
+    StyleResetEvent,
+    StyleResetResponse,
 )
 from app.services.style_service import (
     STYLE_DEFAULTS,
@@ -265,4 +267,40 @@ async def post_style_request(
             _to_applied_change(change) for change in result.applied_changes
         ],
         profile=_to_profile_response(result.profile),
+    )
+
+
+@router.post("/reset", response_model=None)
+async def post_style_reset(
+    db: DbSession,
+    style_service: StyleServiceDep,
+) -> StyleResetResponse | JSONResponse:
+    """Reset adaptation to defaults in one action.
+
+    Effects (contract):
+    - style parameters return to defaults;
+    - s_i/h_i overrides return to defaults (empty);
+    - B_i unchanged;
+    - reset is recorded in history.
+    """
+    try:
+        result = await style_service.reset(character_id=DEFAULT_CHARACTER_ID)
+        await db.commit()
+        await db.refresh(result.profile)
+    except Exception:
+        logger.exception("Failed to reset style profile")
+        return _error_response(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            code="internal_error",
+            message="Не удалось сбросить стиль общения.",
+        )
+
+    return StyleResetResponse(
+        reset=True,
+        profile=_to_profile_response(result.profile),
+        event=StyleResetEvent(
+            trigger="reset",
+            reason="Сброс адаптации пользователем",
+            applied=True,
+        ),
     )

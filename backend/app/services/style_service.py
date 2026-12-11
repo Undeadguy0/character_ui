@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.character import DEFAULT_CHARACTER_ID
@@ -478,23 +478,22 @@ class StyleService:
     ) -> tuple[list[StyleChangeEvent], int]:
         """Return style change history newest-first with total count.
 
-        This is a minimal implementation; T026 will harden pagination/contract.
+        Contract: default limit 50, max 200, offset default 0.
         """
         safe_limit = max(0, min(int(limit), 200))
         safe_offset = max(0, int(offset))
 
-        base_stmt = select(StyleChangeEvent).where(
-            StyleChangeEvent.character_id == character_id
+        total_stmt = (
+            select(func.count())
+            .select_from(StyleChangeEvent)
+            .where(StyleChangeEvent.character_id == character_id)
         )
-        total_result = await self._session.execute(
-            select(StyleChangeEvent.id).where(
-                StyleChangeEvent.character_id == character_id
-            )
-        )
-        total = len(total_result.scalars().all())
+        total = int((await self._session.execute(total_stmt)).scalar_one() or 0)
 
         stmt = (
-            base_stmt.order_by(
+            select(StyleChangeEvent)
+            .where(StyleChangeEvent.character_id == character_id)
+            .order_by(
                 StyleChangeEvent.created_at.desc(),
                 StyleChangeEvent.id.desc(),
             )

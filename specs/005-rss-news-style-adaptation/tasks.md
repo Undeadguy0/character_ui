@@ -94,14 +94,14 @@
 
 ### Tests for User Story 3
 
-- [ ] T024 [P] [US3] Add integration tests for history ordering and reset behavior in `backend/tests/integration/test_style_api.py` (newest-first, limit/offset, reset restores defaults, reset event recorded, B_i unchanged, s_i/h_i overrides cleared)
-- [ ] T025 [P] [US3] Add persistence/restart coverage in `backend/tests/integration/test_style_api.py` or `backend/tests/integration/test_chat_news_style_prompt.py` (profile/history remain available after session restart using persisted DB)
+- [X] T024 [P] [US3] Add integration tests for history ordering and reset behavior in `backend/tests/integration/test_style_api.py` (newest-first, limit/offset, reset restores defaults, reset event recorded, B_i unchanged, s_i/h_i overrides cleared)
+- [X] T025 [P] [US3] Add persistence/restart coverage in `backend/tests/integration/test_style_api.py` or `backend/tests/integration/test_chat_news_style_prompt.py` (profile/history remain available after session restart using persisted DB)
 
 ### Implementation for User Story 3
 
-- [ ] T026 [US3] Implement history and reset operations in `backend/app/services/style_service.py` (newest-first pagination `limit` default 50 max 200, `offset` default 0; reset restores defaults and clears s_i/h_i overrides; records reset event)
-- [ ] T027 [US3] Implement `GET /api/style/history` and `POST /api/style/reset` endpoints in `backend/app/api/style.py` per `specs/005-rss-news-style-adaptation/contracts/style-api.md`
-- [ ] T028 [US3] Ensure style profile bootstrap/load path uses persisted defaults in `backend/app/services/style_service.py` and `backend/app/dependencies.py` so adaptation survives restarts and reset affects next prompt
+- [X] T026 [US3] Implement history and reset operations in `backend/app/services/style_service.py` (newest-first pagination `limit` default 50 max 200, `offset` default 0; reset restores defaults and clears s_i/h_i overrides; records reset event)
+- [X] T027 [US3] Implement `GET /api/style/history` and `POST /api/style/reset` endpoints in `backend/app/api/style.py` per `specs/005-rss-news-style-adaptation/contracts/style-api.md`
+- [X] T028 [US3] Ensure style profile bootstrap/load path uses persisted defaults in `backend/app/services/style_service.py` and `backend/app/dependencies.py` so adaptation survives restarts and reset affects next prompt
 
 **Checkpoint**: All user stories are independently functional.
 

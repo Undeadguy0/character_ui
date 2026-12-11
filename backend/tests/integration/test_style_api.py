@@ -17,9 +17,13 @@ real character message created through the chat flow.
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
-from httpx import AsyncClient
+from app.config import Settings
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from tests.conftest import FakeLLMClient
 
@@ -500,3 +504,309 @@ async def test_style_history_is_newest_first_and_reflects_feedback_and_requests(
         event["trigger"] == "explicit_request" and request_text in event["reason"]
         for event in history["items"]
     )
+
+
+@asynccontextmanager
+async def _client_bound_to_session_factory(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    fake_llm: FakeLLMClient,
+    settings: Settings,
+) -> AsyncIterator[AsyncClient]:
+    """Build an ASGI client bound to an existing session factory (restart-safe)."""
+    from app.dependencies import get_db, get_llm_client, get_settings
+    from app.main import create_app
+
+    application = create_app()
+
+    async def override_get_db() -> AsyncIterator[AsyncSession]:
+        async with session_factory() as session:
+            yield session
+
+    def override_get_llm_client() -> FakeLLMClient:
+        return fake_llm
+
+    def override_get_settings() -> Settings:
+        return settings
+
+    application.dependency_overrides[get_db] = override_get_db
+    application.dependency_overrides[get_llm_client] = override_get_llm_client
+    application.dependency_overrides[get_settings] = override_get_settings
+
+    transport = ASGITransport(app=application)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
+    application.dependency_overrides.clear()
+
+
+async def test_style_history_limit_offset_returns_newest_first_window(
+    client: AsyncClient,
+    fake_llm: FakeLLMClient,
+) -> None:
+    """T024: history supports newest-first ordering with limit/offset pagination."""
+    ids = await _create_character_message(
+        client,
+        fake_llm=fake_llm,
+        user_text="Пагинация истории стиля",
+        reply_chunks=["Ок, ", "проверяем пагинацию."],
+    )
+
+    feedback_response = await client.post(
+        "/api/style/feedback",
+        json={"message_id": ids["character_message_id"], "value": "up"},
+    )
+    assert feedback_response.status_code == 200
+
+    first_request = "Отвечай подробнее"
+    second_request = "Пожалуйста, отвечай короче и без шуток"
+    for request_text in (first_request, second_request):
+        response = await client.post(
+            "/api/style/requests",
+            json={"text": request_text},
+        )
+        assert response.status_code == 200
+        assert response.json()["accepted"] is True
+
+    full_history_response = await client.get("/api/style/history", params={"limit": 50})
+    assert full_history_response.status_code == 200
+    full_history = full_history_response.json()
+    assert set(full_history.keys()) == {"items", "total"}
+    assert isinstance(full_history["total"], int)
+    assert full_history["total"] >= 3
+    assert isinstance(full_history["items"], list)
+    assert len(full_history["items"]) >= 3
+
+    full_items = full_history["items"]
+    for event in full_items:
+        _assert_history_event_shape(event)
+
+    created_ats = [event["created_at"] for event in full_items]
+    assert created_ats == sorted(created_ats, reverse=True)
+
+    first_page_response = await client.get(
+        "/api/style/history",
+        params={"limit": 1, "offset": 0},
+    )
+    second_page_response = await client.get(
+        "/api/style/history",
+        params={"limit": 1, "offset": 1},
+    )
+    assert first_page_response.status_code == 200
+    assert second_page_response.status_code == 200
+
+    first_page = first_page_response.json()
+    second_page = second_page_response.json()
+    assert first_page["total"] == full_history["total"]
+    assert second_page["total"] == full_history["total"]
+    assert len(first_page["items"]) == 1
+    assert len(second_page["items"]) == 1
+
+    first_item = first_page["items"][0]
+    second_item = second_page["items"][0]
+    _assert_history_event_shape(first_item)
+    _assert_history_event_shape(second_item)
+
+    # Newest-first window: offset 0 is the newest event, offset 1 the next one.
+    assert first_item["id"] == full_items[0]["id"]
+    assert second_item["id"] == full_items[1]["id"]
+    assert first_item["created_at"] >= second_item["created_at"]
+    assert first_item["id"] != second_item["id"]
+
+
+async def test_post_style_reset_restores_defaults_clears_overrides_and_records_event(
+    client: AsyncClient,
+    fake_llm: FakeLLMClient,
+) -> None:
+    """T024: reset restores defaults, clears s_i/h_i overrides, records reset event.
+
+    Also verifies B_i is not exposed/mutable through the style profile contract.
+    """
+    before = await client.get("/api/style")
+    assert before.status_code == 200
+    before_profile = before.json()
+    _assert_style_profile_shape(before_profile)
+
+    defaults = {
+        name: param["default"] for name, param in before_profile["parameters"].items()
+    }
+
+    # Move style away from defaults so reset has observable effect.
+    ids = await _create_character_message(
+        client,
+        fake_llm=fake_llm,
+        user_text="Сделай стиль другим",
+        reply_chunks=["Хорошо, ", "меняю стиль."],
+    )
+    feedback_response = await client.post(
+        "/api/style/feedback",
+        json={"message_id": ids["character_message_id"], "value": "up"},
+    )
+    assert feedback_response.status_code == 200
+
+    request_response = await client.post(
+        "/api/style/requests",
+        json={"text": "Пожалуйста, отвечай короче и без шуток"},
+    )
+    assert request_response.status_code == 200
+    request_payload = request_response.json()
+    assert request_payload["accepted"] is True
+    assert len(request_payload["applied_changes"]) >= 1
+
+    changed_profile = request_payload["profile"]
+    _assert_style_profile_shape(changed_profile)
+    assert any(
+        changed_profile["parameters"][name]["value"] != defaults[name]
+        for name in EXPECTED_STYLE_PARAMETERS
+    )
+
+    reset_response = await client.post("/api/style/reset")
+
+    assert reset_response.status_code == 200
+    reset_payload = reset_response.json()
+    assert reset_payload["reset"] is True
+    assert set(reset_payload.keys()) == {"reset", "profile", "event"}
+
+    reset_profile = reset_payload["profile"]
+    _assert_style_profile_shape(reset_profile)
+    assert reset_profile["sensitivity_overrides"] == {}
+    assert reset_profile["half_life_overrides"] == {}
+
+    # B_i is not part of style API and must not appear as a mutable/exposed field.
+    assert "baseline" not in reset_profile
+    assert "baselines" not in reset_profile
+    assert "B_i" not in reset_profile
+    assert set(reset_profile["parameters"].keys()) == EXPECTED_STYLE_PARAMETERS
+    for name in EXPECTED_STYLE_PARAMETERS:
+        assert "baseline" not in reset_profile["parameters"][name]
+        assert reset_profile["parameters"][name]["value"] == defaults[name]
+        assert reset_profile["parameters"][name]["default"] == defaults[name]
+
+    event = reset_payload["event"]
+    assert event["trigger"] == "reset"
+    assert event["reason"] == "Сброс адаптации пользователем"
+    assert event["applied"] is True
+
+    after = await client.get("/api/style")
+    assert after.status_code == 200
+    after_profile = after.json()
+    _assert_style_profile_shape(after_profile)
+    assert after_profile["sensitivity_overrides"] == {}
+    assert after_profile["half_life_overrides"] == {}
+    for name in EXPECTED_STYLE_PARAMETERS:
+        assert after_profile["parameters"][name]["value"] == defaults[name]
+
+    history_response = await client.get("/api/style/history", params={"limit": 50})
+    assert history_response.status_code == 200
+    history = history_response.json()
+    reset_events = [item for item in history["items"] if item.get("trigger") == "reset"]
+    assert reset_events, "expected a reset event recorded in style history"
+    newest_reset = reset_events[0]
+    _assert_history_event_shape(newest_reset)
+    assert newest_reset["applied"] is True
+    assert newest_reset["reason"] == "Сброс адаптации пользователем"
+
+
+async def test_style_profile_and_history_persist_across_restart(
+    session_factory: async_sessionmaker[AsyncSession],
+    test_settings: Settings,
+    fake_llm: FakeLLMClient,
+) -> None:
+    """T025: profile and history remain available after app/session restart."""
+    request_text = "Пожалуйста, отвечай короче и без шуток"
+
+    async with _client_bound_to_session_factory(
+        session_factory,
+        fake_llm=fake_llm,
+        settings=test_settings,
+    ) as first_client:
+        before = await first_client.get("/api/style")
+        assert before.status_code == 200
+        before_profile = before.json()
+        _assert_style_profile_shape(before_profile)
+
+        ids = await _create_character_message(
+            first_client,
+            fake_llm=fake_llm,
+            user_text="Сохрани стиль после перезапуска",
+            reply_chunks=["Сохраняю ", "контекст."],
+        )
+        feedback_response = await first_client.post(
+            "/api/style/feedback",
+            json={"message_id": ids["character_message_id"], "value": "up"},
+        )
+        assert feedback_response.status_code == 200
+
+        request_response = await first_client.post(
+            "/api/style/requests",
+            json={"text": request_text},
+        )
+        assert request_response.status_code == 200
+        request_payload = request_response.json()
+        assert request_payload["accepted"] is True
+        assert len(request_payload["applied_changes"]) >= 1
+
+        profile_after_changes = request_payload["profile"]
+        _assert_style_profile_shape(profile_after_changes)
+
+        history_response = await first_client.get(
+            "/api/style/history",
+            params={"limit": 50, "offset": 0},
+        )
+        assert history_response.status_code == 200
+        history_before_restart = history_response.json()
+        assert history_before_restart["total"] >= 2
+        assert len(history_before_restart["items"]) >= 2
+
+    # New app/client bound to the same persisted DB simulates process restart.
+    async with _client_bound_to_session_factory(
+        session_factory,
+        fake_llm=fake_llm,
+        settings=test_settings,
+    ) as restarted_client:
+        profile_response = await restarted_client.get("/api/style")
+        assert profile_response.status_code == 200
+        restarted_profile = profile_response.json()
+        _assert_style_profile_shape(restarted_profile)
+
+        for name in EXPECTED_STYLE_PARAMETERS:
+            assert (
+                restarted_profile["parameters"][name]["value"]
+                == (profile_after_changes["parameters"][name]["value"])
+            )
+
+        # Overlays/default bounds remain readable after restart.
+        assert (
+            restarted_profile["sensitivity_overrides"]
+            == (profile_after_changes["sensitivity_overrides"])
+        )
+        assert (
+            restarted_profile["half_life_overrides"]
+            == (profile_after_changes["half_life_overrides"])
+        )
+
+        history_response = await restarted_client.get(
+            "/api/style/history",
+            params={"limit": 50, "offset": 0},
+        )
+        assert history_response.status_code == 200
+        restarted_history = history_response.json()
+        assert restarted_history["total"] == history_before_restart["total"]
+        assert len(restarted_history["items"]) == len(history_before_restart["items"])
+
+        restarted_ids = [event["id"] for event in restarted_history["items"]]
+        before_ids = [event["id"] for event in history_before_restart["items"]]
+        assert restarted_ids == before_ids
+
+        for event in restarted_history["items"]:
+            _assert_history_event_shape(event)
+
+        assert any(
+            event["trigger"] == "explicit_request"
+            and request_text in (event.get("reason") or "")
+            for event in restarted_history["items"]
+        )
+        assert any(
+            event["trigger"] in {"feedback_positive", "feedback_negative"}
+            for event in restarted_history["items"]
+        )
