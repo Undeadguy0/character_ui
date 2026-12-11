@@ -29,9 +29,9 @@
 
 ### Wave 1.1 (parallel)
 
-- [ ] T001 Add Alembic dependency and migration config in `backend/pyproject.toml`, `backend/uv.lock`, `backend/alembic.ini`, and `backend/alembic/env.py` (async SQLAlchemy engine from `backend/app/db.py`, SQLite batch mode enabled)
-- [ ] T002 [P] Add feature model/schema/router module skeletons in `backend/app/models/conversation.py`, `backend/app/models/character_friend.py`, `backend/app/models/lore_suggestion.py`, `backend/app/schemas/character.py`, `backend/app/schemas/conversation.py`, `backend/app/schemas/lore_suggestion.py`, `backend/app/api/characters.py`, `backend/app/api/conversations.py`
-- [ ] T003 [P] Add frontend feature module skeletons in `frontend/src/api/characters.ts`, `frontend/src/api/conversations.ts`, `frontend/src/types/character.ts`, `frontend/src/types/conversation.ts`, `frontend/src/types/loreSuggestion.ts`, `frontend/src/stores/characters.ts`
+- [X] T001 Add Alembic dependency and migration config in `backend/pyproject.toml`, `backend/uv.lock`, `backend/alembic.ini`, and `backend/alembic/env.py` (async SQLAlchemy engine from `backend/app/db.py`, SQLite batch mode enabled)
+- [X] T002 [P] Add feature model/schema/router module skeletons in `backend/app/models/conversation.py`, `backend/app/models/character_friend.py`, `backend/app/models/lore_suggestion.py`, `backend/app/schemas/character.py`, `backend/app/schemas/conversation.py`, `backend/app/schemas/lore_suggestion.py`, `backend/app/api/characters.py`, `backend/app/api/conversations.py`
+- [X] T003 [P] Add frontend feature module skeletons in `frontend/src/api/characters.ts`, `frontend/src/api/conversations.ts`, `frontend/src/types/character.ts`, `frontend/src/types/conversation.ts`, `frontend/src/types/loreSuggestion.ts`, `frontend/src/stores/characters.ts`
 
 **Checkpoint**: Project compiles with new empty modules/imports.
 

@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Backend for the Living Companion (Живой собеседник) chat character"
 requires-python = ">=3.14,<3.15"
 dependencies = [
+    "alembic",
     "fastapi",
     "uvicorn[standard]",
     "pydantic",
