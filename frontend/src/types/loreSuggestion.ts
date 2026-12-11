@@ -29,8 +29,12 @@ export interface LoreSuggestion {
   current_fields: LoreSuggestionFields
   /** Human-readable reason or summary for the suggestion. */
   reason: string | null
+  /** Message that triggered generation, when the suggestion came from a message. */
+  source_message_id?: string | null
   created_at: string
   decided_at: string | null
+  /** Who recorded the decision, when known. */
+  applied_by?: string | null
 }
 
 /** Request body for generating a lore suggestion (no required fields per 009 contract). */

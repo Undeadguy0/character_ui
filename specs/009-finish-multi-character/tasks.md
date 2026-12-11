@@ -148,6 +148,7 @@
 
 - [x] T041 [US2] Wire character/conversation selection and new tabs/screens in `frontend/src/App.vue` and store exports in `frontend/src/stores/index.ts` (zero-character empty state, no hidden default)
 - [x] T042 [P] [US2] Update/add frontend tests for API/store/components in `frontend/src/components/character/CharacterPanel.test.ts`, `frontend/src/components/tabs/SettingsTab.test.ts`, and new/updated tests under `frontend/src/components/characters/` and `frontend/src/stores/` as needed
+      Added `frontend/src/components/characters/CharacterList.test.ts` (list/card/empty/error), `CharacterForm.test.ts` (validation, create payload, edit prefill, cancel), `LoreSuggestionsPanel.test.ts` (render, accept, reject, no-op/failure, no character).
 
 **Checkpoint**: UI end-to-end flow works on new contracts; no old chat API calls.
 
