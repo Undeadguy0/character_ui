@@ -123,27 +123,27 @@
 
 ### Wave 5.1 — Frontend API clients/types (parallel)
 
-- [ ] T030 [P] [US2] Replace old chat API client with conversation-scoped endpoints in `frontend/src/api/chat.ts` (list messages, create message, retry, SSE stream URL from response)
-- [ ] T031 [P] [US2] Update character-scoped data API clients in `frontend/src/api/mood.ts`, `frontend/src/api/memory.ts`, `frontend/src/api/stories.ts` (add if missing), `frontend/src/api/news.ts`, `frontend/src/api/style.ts` to use `/api/characters/{character_id}/...`
-- [ ] T032 [P] [US2] Add lore suggestions API client in `frontend/src/api/loreSuggestions.ts` and extend character/conversation types as needed in `frontend/src/types/character.ts`, `frontend/src/types/conversation.ts`, `frontend/src/types/loreSuggestion.ts`
+- [x] T030 [P] [US2] Replace old chat API client with conversation-scoped endpoints in `frontend/src/api/chat.ts` (list messages, create message, retry, SSE stream URL from response)
+- [x] T031 [P] [US2] Update character-scoped data API clients in `frontend/src/api/mood.ts`, `frontend/src/api/memory.ts`, `frontend/src/api/stories.ts` (add if missing), `frontend/src/api/news.ts`, `frontend/src/api/style.ts` to use `/api/characters/{character_id}/...`
+- [x] T032 [P] [US2] Add lore suggestions API client in `frontend/src/api/loreSuggestions.ts` and extend character/conversation types as needed in `frontend/src/types/character.ts`, `frontend/src/types/conversation.ts`, `frontend/src/types/loreSuggestion.ts`
 
 ### Wave 5.2 — Stores/state (parallel, different files)
 
-- [ ] T033 [P] [US2] Update chat store for selected conversation context and new API in `frontend/src/stores/chat.ts` (remove old default chat assumptions)
-- [ ] T034 [P] [US2] Update mood/memory/news/style stores to require selected character context in `frontend/src/stores/mood.ts`, `frontend/src/stores/memory.ts`, `frontend/src/stores/news.ts`, `frontend/src/stores/style.ts`
-- [ ] T035 [P] [US2] Add lore suggestions store (or extend characters store) in `frontend/src/stores/loreSuggestions.ts` / `frontend/src/stores/characters.ts` for generate/list/accept/reject flows
+- [x] T033 [P] [US2] Update chat store for selected conversation context and new API in `frontend/src/stores/chat.ts` (remove old default chat assumptions)
+- [x] T034 [P] [US2] Update mood/memory/news/style stores to require selected character context in `frontend/src/stores/mood.ts`, `frontend/src/stores/memory.ts`, `frontend/src/stores/news.ts`, `frontend/src/stores/style.ts`
+- [x] T035 [P] [US2] Add lore suggestions store (or extend characters store) in `frontend/src/stores/loreSuggestions.ts` / `frontend/src/stores/characters.ts` for generate/list/accept/reject flows
 
 ### Wave 5.3 — UI components (parallel, different files)
 
-- [ ] T036 [P] [US2] Create/update character management components in `frontend/src/components/characters/CharacterList.vue`, `CharacterForm.vue`, `CharacterCard.vue` (create/edit/delete with confirmation, empty state CTA)
-- [ ] T037 [P] [US2] Update chat components for conversation picker/empty states in `frontend/src/components/chat/ChatPanel.vue` and related chat components under `frontend/src/components/chat/`
-- [ ] T038 [P] [US2] Update character panel to show selected character name/bio/lore/city/friends in `frontend/src/components/character/CharacterPanel.vue`
-- [ ] T039 [P] [US2] Update tabs for selected-character context and RSS source ownership in `frontend/src/components/tabs/NewsTab.vue`, `frontend/src/components/tabs/MemoryTab.vue`, `frontend/src/components/tabs/StyleTab.vue`, `frontend/src/components/tabs/MoodJournalTab.vue` (only where present/needed)
-- [ ] T040 [P] [US2] Add lore suggestion UI (request, pending/history list, accept/reject, clear no-op/error message) in `frontend/src/components/characters/LoreSuggestionsPanel.vue` (or existing character component path)
+- [x] T036 [P] [US2] Create/update character management components in `frontend/src/components/characters/CharacterList.vue`, `CharacterForm.vue`, `CharacterCard.vue` (create/edit/delete with confirmation, empty state CTA)
+- [x] T037 [P] [US2] Update chat components for conversation picker/empty states in `frontend/src/components/chat/ChatPanel.vue` and related chat components under `frontend/src/components/chat/`
+- [x] T038 [P] [US2] Update character panel to show selected character name/bio/lore/city/friends in `frontend/src/components/character/CharacterPanel.vue`
+- [x] T039 [P] [US2] Update tabs for selected-character context and RSS source ownership in `frontend/src/components/tabs/NewsTab.vue`, `frontend/src/components/tabs/MemoryTab.vue`, `frontend/src/components/tabs/StyleTab.vue`, `frontend/src/components/tabs/MoodJournalTab.vue` (only where present/needed)
+- [x] T040 [P] [US2] Add lore suggestion UI (request, pending/history list, accept/reject, clear no-op/error message) in `frontend/src/components/characters/LoreSuggestionsPanel.vue` (or existing character component path)
 
 ### Wave 5.4 — App wiring and frontend tests (mixed)
 
-- [ ] T041 [US2] Wire character/conversation selection and new tabs/screens in `frontend/src/App.vue` and store exports in `frontend/src/stores/index.ts` (zero-character empty state, no hidden default)
+- [x] T041 [US2] Wire character/conversation selection and new tabs/screens in `frontend/src/App.vue` and store exports in `frontend/src/stores/index.ts` (zero-character empty state, no hidden default)
 - [ ] T042 [P] [US2] Update/add frontend tests for API/store/components in `frontend/src/components/character/CharacterPanel.test.ts`, `frontend/src/components/tabs/SettingsTab.test.ts`, and new/updated tests under `frontend/src/components/characters/` and `frontend/src/stores/` as needed
 
 **Checkpoint**: UI end-to-end flow works on new contracts; no old chat API calls.

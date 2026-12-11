@@ -1,9 +1,16 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 
-import { listMessages, openReplyStream, retryReply, sendMessage as postMessage } from '@/api/chat'
+import {
+  getReplyStreamPath,
+  listMessages,
+  openReplyStream,
+  retryReply,
+  sendMessage as postMessage,
+} from '@/api/chat'
 import { ApiError } from '@/api/client'
 import { submitStyleFeedback } from '@/api/style'
+import { useCharactersStore } from '@/stores/characters'
 import { useMoodStore } from '@/stores/mood'
 import type {
   ErrorObject,
@@ -20,6 +27,7 @@ const DEFAULT_ERROR = 'Не удалось выполнить запрос. По
 const EMPTY_MESSAGE_ERROR = 'Введите непустое сообщение.'
 const DISCONNECT_ERROR = 'Соединение прервано. Попробуйте ещё раз.'
 const DISCONNECT_CODE = 'stream_disconnected'
+const NO_CONVERSATION_ERROR = 'Выберите чат, чтобы продолжить.'
 
 /** API message shape including chat timeline extension fields (news cards / stories). */
 export interface ApiChatMessage extends Message {
@@ -75,6 +83,10 @@ interface EvaluationUnavailablePayload {
   reason_code?: string | null
 }
 
+interface StreamUrlCarrier {
+  stream_url?: string
+}
+
 function toUserError(err: unknown): string {
   if (err instanceof ApiError) {
     return err.message
@@ -118,16 +130,18 @@ function defaultFeedbackState(messageId: string): FeedbackState {
 }
 
 /**
- * Chat store: timeline source of truth for US1.
+ * Chat store: conversation-scoped timeline source of truth.
  *
  * Responsibilities:
- * - load/persist timeline messages from chat API
+ * - hold the active conversation context (no implicit default chat)
+ * - load/persist timeline messages for the selected conversation
  * - map API messages to ChatTimelineItem view models
  * - manage SSE reply lifecycle (typing/streaming/completed/failed)
  * - preserve partial-failure behavior and prevent duplicate user message on retry
  * - store per-character-message feedback state (selected/pending/error)
  */
 export const useChatStore = defineStore('chat', () => {
+  const activeConversationId = ref<string | null>(null)
   const messages = ref<ApiChatMessage[]>([])
   const isLoading = ref(false)
   const isTyping = ref(false)
@@ -205,21 +219,6 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function reset(): void {
-    closeStream()
-    messages.value = []
-    isLoading.value = false
-    isTyping.value = false
-    isSending.value = false
-    isStreaming.value = false
-    error.value = null
-    noticeMessage.value = null
-    feedbackByMessageId.value = {}
-    activeReplyMessageId = null
-    activeUserMessageId = null
-    lastFailedUserMessageId = null
-  }
-
   function closeStream(): void {
     if (activeStream) {
       activeStream.close()
@@ -231,6 +230,36 @@ export const useChatStore = defineStore('chat', () => {
     isTyping.value = false
     isStreaming.value = false
     isSending.value = false
+  }
+
+  function clearTimelineState(): void {
+    closeStream()
+    messages.value = []
+    isLoading.value = false
+    resetInFlightFlags()
+    error.value = null
+    noticeMessage.value = null
+    feedbackByMessageId.value = {}
+    activeReplyMessageId = null
+    activeUserMessageId = null
+    lastFailedUserMessageId = null
+  }
+
+  function reset(): void {
+    clearTimelineState()
+    activeConversationId.value = null
+  }
+
+  /**
+   * Set the active conversation context. Passing null clears the selection.
+   * Timeline/stream state is reset to avoid leaking data between chats.
+   */
+  function setActiveConversation(conversationId: string | null): void {
+    if (activeConversationId.value === conversationId) {
+      return
+    }
+    activeConversationId.value = conversationId
+    clearTimelineState()
   }
 
   function findMessageIndex(id: string): number {
@@ -576,28 +605,50 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function startReplyStream(userMessageId: string): void {
+  function startReplyStream(userMessageId: string, streamUrl: string): void {
     closeStream()
     activeReplyMessageId = null
     activeUserMessageId = userMessageId
-    const stream = openReplyStream(userMessageId)
+    const stream = openReplyStream(streamUrl)
     activeStream = stream
     attachStreamHandlers(stream)
   }
 
   function beginAutoRestart(userMessageId: string): void {
+    const conversationId = activeConversationId.value
+    if (!conversationId) {
+      return
+    }
     // Preserve the failed/pending reply slot so the user still sees context.
     markReplyPendingForUser(userMessageId)
     error.value = null
     isTyping.value = true
-    startReplyStream(userMessageId)
+    // Auto-restart after history load has no stream_url in payload; use the known route.
+    startReplyStream(userMessageId, getReplyStreamPath(conversationId, userMessageId))
   }
 
-  async function loadHistory(): Promise<void> {
+  async function loadHistory(conversationId?: string): Promise<void> {
+    const targetConversationId = conversationId ?? activeConversationId.value
+    if (!targetConversationId) {
+      clearTimelineState()
+      return
+    }
+
+    if (targetConversationId !== activeConversationId.value) {
+      activeConversationId.value = targetConversationId
+      clearTimelineState()
+      // clearTimelineState() keeps activeConversationId intact by design.
+      activeConversationId.value = targetConversationId
+    }
+
     error.value = null
     isLoading.value = true
     try {
-      const response = await listMessages()
+      const response = await listMessages(targetConversationId)
+      // Ignore stale response if the user switched conversation during load.
+      if (activeConversationId.value !== targetConversationId) {
+        return
+      }
       messages.value = (response.messages as ApiChatMessage[]).slice()
 
       const restartUserMessageId = findAutoRestartUserMessageId()
@@ -605,10 +656,14 @@ export const useChatStore = defineStore('chat', () => {
         beginAutoRestart(restartUserMessageId)
       }
     } catch (err) {
-      error.value = toUserError(err)
+      if (activeConversationId.value === targetConversationId) {
+        error.value = toUserError(err)
+      }
       throw err
     } finally {
-      isLoading.value = false
+      if (activeConversationId.value === targetConversationId) {
+        isLoading.value = false
+      }
     }
   }
 
@@ -616,6 +671,11 @@ export const useChatStore = defineStore('chat', () => {
     const content = text.trim()
     if (!content) {
       error.value = EMPTY_MESSAGE_ERROR
+      return
+    }
+    const conversationId = activeConversationId.value
+    if (!conversationId) {
+      error.value = NO_CONVERSATION_ERROR
       return
     }
     if (isBusy.value) {
@@ -626,7 +686,7 @@ export const useChatStore = defineStore('chat', () => {
     isSending.value = true
 
     try {
-      const response = await postMessage(content)
+      const response = await postMessage(conversationId, content)
       const userMessage = response.message as ApiChatMessage
       messages.value.push({
         ...userMessage,
@@ -637,7 +697,10 @@ export const useChatStore = defineStore('chat', () => {
       isSending.value = false
       // Start streaming the character reply for this saved user message.
       // No second user message is created here.
-      startReplyStream(userMessage.id)
+      const streamUrl =
+        (response as unknown as StreamUrlCarrier).stream_url ??
+        getReplyStreamPath(conversationId, userMessage.id)
+      startReplyStream(userMessage.id, streamUrl)
     } catch (err) {
       resetInFlightFlags()
       error.value = toUserError(err)
@@ -650,7 +713,12 @@ export const useChatStore = defineStore('chat', () => {
    * Reuses the same user message id and never appends a duplicate user message.
    */
   async function retryMessage(userMessageId: string): Promise<void> {
+    const conversationId = activeConversationId.value
     if (!userMessageId || isBusy.value) {
+      return
+    }
+    if (!conversationId) {
+      error.value = NO_CONVERSATION_ERROR
       return
     }
 
@@ -659,11 +727,11 @@ export const useChatStore = defineStore('chat', () => {
     markReplyPendingForUser(userMessageId)
 
     try {
-      const accepted = await retryReply(userMessageId)
+      const accepted = await retryReply(conversationId, userMessageId)
       lastFailedUserMessageId = null
       isTyping.value = true
       isSending.value = false
-      startReplyStream(accepted.message_id || userMessageId)
+      startReplyStream(accepted.message_id || userMessageId, accepted.stream_url)
     } catch (err) {
       resetInFlightFlags()
       error.value = toUserError(err)
@@ -700,7 +768,17 @@ export const useChatStore = defineStore('chat', () => {
     setFeedbackState(messageId, { pending: true, error: null })
 
     try {
-      await submitStyleFeedback({ message_id: messageId, value })
+      const charactersStore = useCharactersStore()
+      const characterId = charactersStore.selectedCharacterId
+      if (!characterId) {
+        setFeedbackState(messageId, {
+          pending: false,
+          error: 'Выберите персонажа, чтобы оставить оценку.',
+        })
+        return
+      }
+
+      await submitStyleFeedback(characterId, { message_id: messageId, value })
       setFeedbackState(messageId, {
         selected: value,
         pending: false,
@@ -721,6 +799,7 @@ export const useChatStore = defineStore('chat', () => {
 
   return {
     // State
+    activeConversationId,
     messages,
     timeline,
     feedbackByMessageId,
@@ -735,6 +814,7 @@ export const useChatStore = defineStore('chat', () => {
     noticeMessage,
 
     // Actions
+    setActiveConversation,
     loadHistory,
     sendMessage,
     retry: retryMessage,

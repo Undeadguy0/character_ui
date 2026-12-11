@@ -17,9 +17,11 @@ function toMoodError(err: unknown, fallback: string): string {
  * Mood store.
  *
  * Stores current mood, journal entries, and UI visibility for emotional
- * background bars. Supports loading/refresh from /api/mood and /api/mood/journal.
+ * background bars for the selected character. Supports loading/refresh from
+ * character-scoped /api/characters/{character_id}/mood endpoints.
  */
 export const useMoodStore = defineStore('mood', () => {
+  const characterId = ref<string | null>(null)
   const mood = ref<MoodState | null>(null)
   const journal = ref<EmotionLogEntry[]>([])
   const pendingRequests = ref(0)
@@ -56,18 +58,42 @@ export const useMoodStore = defineStore('mood', () => {
   }
 
   /**
-   * Loads current mood from GET /api/mood.
+   * Sets the active character context for mood data.
+   * Clears previously loaded character-specific state when the character changes.
+   */
+  function setCharacterId(id: string | null): void {
+    if (characterId.value === id) return
+    characterId.value = id
+    mood.value = null
+    journal.value = []
+    pendingRequests.value = 0
+    error.value = null
+    isBackgroundVisible.value = false
+  }
+
+  /**
+   * Loads current mood from GET /api/characters/{character_id}/mood.
    * Preserves existing journal; updates mood on success.
+   * No-op when no character is selected.
    */
   async function loadMood(): Promise<MoodState | null> {
+    const currentCharacterId = characterId.value
+    if (!currentCharacterId) {
+      mood.value = null
+      return null
+    }
+
     error.value = null
     beginRequest()
     try {
-      const response = await getMood()
+      const response = await getMood(currentCharacterId)
+      if (characterId.value !== currentCharacterId) return mood.value
       mood.value = response.mood
       return mood.value
     } catch (err) {
-      error.value = toMoodError(err, DEFAULT_MOOD_ERROR)
+      if (characterId.value === currentCharacterId) {
+        error.value = toMoodError(err, DEFAULT_MOOD_ERROR)
+      }
       throw err
     } finally {
       endRequest()
@@ -75,19 +101,29 @@ export const useMoodStore = defineStore('mood', () => {
   }
 
   /**
-   * Loads mood journal from GET /api/mood/journal.
+   * Loads mood journal from GET /api/characters/{character_id}/mood/journal.
    * API returns newest-first items; this order is preserved.
+   * No-op when no character is selected.
    */
   async function loadJournal(limit?: number): Promise<EmotionLogEntry[]> {
+    const currentCharacterId = characterId.value
+    if (!currentCharacterId) {
+      journal.value = []
+      return journal.value
+    }
+
     error.value = null
     beginRequest()
     try {
-      const response = await listMoodJournal(limit)
+      const response = await listMoodJournal(currentCharacterId, limit)
+      if (characterId.value !== currentCharacterId) return journal.value
       // Newest-first order comes from the API contract; preserve it.
       journal.value = response.items.slice()
       return journal.value
     } catch (err) {
-      error.value = toMoodError(err, DEFAULT_JOURNAL_ERROR)
+      if (characterId.value === currentCharacterId) {
+        error.value = toMoodError(err, DEFAULT_JOURNAL_ERROR)
+      }
       throw err
     } finally {
       endRequest()
@@ -97,15 +133,26 @@ export const useMoodStore = defineStore('mood', () => {
   /**
    * Refreshes both current mood and journal.
    * Uses parallel requests; keeps any successfully loaded data on partial failure.
+   * No-op when no character is selected.
    */
   async function refresh(limit?: number): Promise<void> {
+    const currentCharacterId = characterId.value
+    if (!currentCharacterId) {
+      mood.value = null
+      journal.value = []
+      error.value = null
+      return
+    }
+
     error.value = null
     beginRequest()
     try {
       const [moodResult, journalResult] = await Promise.allSettled([
-        getMood(),
-        listMoodJournal(limit),
+        getMood(currentCharacterId),
+        listMoodJournal(currentCharacterId, limit),
       ])
+
+      if (characterId.value !== currentCharacterId) return
 
       if (moodResult.status === 'fulfilled') {
         mood.value = moodResult.value.mood
@@ -133,6 +180,7 @@ export const useMoodStore = defineStore('mood', () => {
    * Errors are stored in state but not thrown, so chat flow is not interrupted.
    */
   async function refreshSilently(limit?: number): Promise<void> {
+    if (!characterId.value) return
     try {
       await refresh(limit)
     } catch {
@@ -141,6 +189,7 @@ export const useMoodStore = defineStore('mood', () => {
   }
 
   function reset(): void {
+    characterId.value = null
     mood.value = null
     journal.value = []
     pendingRequests.value = 0
@@ -149,12 +198,14 @@ export const useMoodStore = defineStore('mood', () => {
   }
 
   return {
+    characterId,
     mood,
     journal,
     isLoading,
     error,
     isBackgroundVisible,
     isEmpty,
+    setCharacterId,
     clearError,
     showBackground,
     hideBackground,

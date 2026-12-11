@@ -13,7 +13,7 @@ const props = withDefaults(
   }>(),
   {
     disabled: false,
-    placeholder: 'Написать Мире…',
+    placeholder: 'Написать сообщение…',
   },
 )
 
@@ -24,6 +24,10 @@ const emit = defineEmits<{
 const draft = ref('')
 
 const canSubmit = computed(() => !props.disabled && draft.value.trim().length > 0)
+const fieldLabel = computed(() => {
+  const trimmed = props.placeholder.trim().replace(/[.…]+$/g, '').trim()
+  return trimmed || 'Сообщение'
+})
 
 function submitDraft(): void {
   const content = draft.value.trim()
@@ -45,7 +49,7 @@ function onKeydown(event: KeyboardEvent): void {
 
 <template>
   <form class="chat-input" aria-label="Отправка сообщения" @submit.prevent="submitDraft">
-    <label class="chat-input__label" for="chat-input-field">Написать Мире</label>
+    <label class="chat-input__label" for="chat-input-field">{{ fieldLabel }}</label>
     <textarea
       id="chat-input-field"
       v-model="draft"
@@ -54,7 +58,7 @@ function onKeydown(event: KeyboardEvent): void {
       :placeholder="placeholder"
       :disabled="disabled"
       :aria-disabled="disabled"
-      aria-label="Сообщение для Миры"
+      :aria-label="fieldLabel"
       enterkeyhint="send"
       autocomplete="off"
       @keydown="onKeydown"

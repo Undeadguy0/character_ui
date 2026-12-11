@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 import ErrorBanner from '@/components/common/ErrorBanner.vue'
+import { useCharactersStore } from '@/stores/characters'
 import { useMemoryStore } from '@/stores/memory'
 import type { MemoryFact, MemorySubjectType } from '@/types/memory'
 
+const charactersStore = useCharactersStore()
 const memoryStore = useMemoryStore()
 
 const deletingIds = ref<Set<string>>(new Set())
@@ -24,11 +26,20 @@ const dateFormatter = new Intl.DateTimeFormat('ru-RU', {
   minute: '2-digit',
 })
 
+const selectedCharacterId = computed(() => charactersStore.selectedCharacterId)
+const hasSelectedCharacter = computed(() => !!selectedCharacterId.value)
+const selectedCharacterName = computed(() => charactersStore.selectedCharacter?.name?.trim() || '')
+
 const facts = computed(() => memoryStore.facts)
 const isLoading = computed(() => memoryStore.isLoading)
 const errorMessage = computed(() => memoryStore.error)
 const showEmptyState = computed(
-  () => hasLoadedOnce.value && !isLoading.value && !errorMessage.value && facts.value.length === 0,
+  () =>
+    hasSelectedCharacter.value &&
+    hasLoadedOnce.value &&
+    !isLoading.value &&
+    !errorMessage.value &&
+    facts.value.length === 0,
 )
 
 function formatDate(value: string): string {
@@ -66,6 +77,7 @@ function markDeleting(factId: string, deleting: boolean): void {
 }
 
 async function loadFacts(): Promise<void> {
+  if (!selectedCharacterId.value) return
   memoryStore.clearError()
   try {
     await memoryStore.loadFacts()
@@ -77,7 +89,7 @@ async function loadFacts(): Promise<void> {
 }
 
 async function onDeleteFact(fact: MemoryFact): Promise<void> {
-  if (isDeleting(fact.id)) return
+  if (!selectedCharacterId.value || isDeleting(fact.id)) return
 
   markDeleting(fact.id, true)
   try {
@@ -93,8 +105,25 @@ function onRetry(): void {
   void loadFacts()
 }
 
+function syncCharacterContext(characterId: string | null): void {
+  deletingIds.value = new Set()
+  hasLoadedOnce.value = false
+  memoryStore.setCharacterId(characterId)
+  if (characterId) {
+    void loadFacts()
+  }
+}
+
+watch(
+  selectedCharacterId,
+  (characterId) => {
+    syncCharacterContext(characterId)
+  },
+  { immediate: false },
+)
+
 onMounted(() => {
-  void loadFacts()
+  syncCharacterContext(selectedCharacterId.value)
 })
 </script>
 
@@ -105,96 +134,120 @@ onMounted(() => {
         <p class="memory-tab__eyebrow">Память</p>
         <h2 id="memory-tab-title" class="memory-tab__title">Факты о вас</h2>
         <p class="memory-tab__subtitle">
-          Здесь собраны факты, которые персонаж запомнил из разговора.
+          <template v-if="selectedCharacterName">
+            Здесь собраны факты, которые персонаж «{{ selectedCharacterName }}» запомнил из разговоров.
+          </template>
+          <template v-else>
+            Здесь собраны факты, которые выбранный персонаж запомнил из разговоров.
+          </template>
         </p>
       </div>
 
       <button
         type="button"
         class="memory-tab__refresh"
-        :disabled="isLoading"
+        :disabled="isLoading || !hasSelectedCharacter"
         @click="onRetry"
       >
         {{ isLoading ? 'Обновляю…' : 'Обновить' }}
       </button>
     </header>
 
-    <div v-if="errorMessage" class="memory-tab__error">
-      <ErrorBanner
-        title="Не удалось обновить память"
-        :message="errorMessage"
-        @retry="onRetry"
-      />
-    </div>
-
-    <p v-if="isLoading && facts.length === 0" class="memory-tab__status" role="status" aria-live="polite">
-      Загружаю сохранённые факты…
-    </p>
-
     <div
-      v-else-if="showEmptyState"
+      v-if="!hasSelectedCharacter"
       class="memory-tab__empty"
       role="status"
       aria-live="polite"
     >
-      <p class="memory-tab__empty-title">пока нет фактов</p>
+      <p class="memory-tab__empty-title">Персонаж не выбран</p>
       <p class="memory-tab__empty-text">
-        Когда в разговоре появится что-то важное, это сохранится здесь.
+        Выберите персонажа, чтобы посмотреть и изменить его память.
       </p>
     </div>
 
-    <ul v-else-if="facts.length > 0" class="memory-tab__list" aria-label="Список сохранённых фактов">
-      <li v-for="fact in facts" :key="fact.id" class="memory-tab__item">
-        <article class="memory-fact">
-          <div class="memory-fact__top">
-            <div class="memory-fact__subject">
-              <span class="memory-fact__subject-type">{{ subjectLabel(fact) }}</span>
-              <span class="memory-fact__subject-name">{{ subjectName(fact) }}</span>
+    <template v-else>
+      <div v-if="errorMessage" class="memory-tab__error">
+        <ErrorBanner
+          title="Не удалось обновить память"
+          :message="errorMessage"
+          @retry="onRetry"
+        />
+      </div>
+
+      <p
+        v-if="isLoading && facts.length === 0"
+        class="memory-tab__status"
+        role="status"
+        aria-live="polite"
+      >
+        Загружаю сохранённые факты…
+      </p>
+
+      <div
+        v-else-if="showEmptyState"
+        class="memory-tab__empty"
+        role="status"
+        aria-live="polite"
+      >
+        <p class="memory-tab__empty-title">пока нет фактов</p>
+        <p class="memory-tab__empty-text">
+          Когда в разговоре появится что-то важное, это сохранится здесь.
+        </p>
+      </div>
+
+      <ul v-else-if="facts.length > 0" class="memory-tab__list" aria-label="Список сохранённых фактов">
+        <li v-for="fact in facts" :key="fact.id" class="memory-tab__item">
+          <article class="memory-fact">
+            <div class="memory-fact__top">
+              <div class="memory-fact__subject">
+                <span class="memory-fact__subject-type">{{ subjectLabel(fact) }}</span>
+                <span class="memory-fact__subject-name">{{ subjectName(fact) }}</span>
+              </div>
+
+              <button
+                type="button"
+                class="memory-fact__delete"
+                :disabled="isDeleting(fact.id)"
+                :aria-label="`Удалить факт: ${fact.content}`"
+                @click="onDeleteFact(fact)"
+              >
+                {{ isDeleting(fact.id) ? 'Удаляю…' : 'Удалить' }}
+              </button>
             </div>
 
-            <button
-              type="button"
-              class="memory-fact__delete"
-              :disabled="isDeleting(fact.id)"
-              :aria-label="`Удалить факт: ${fact.content}`"
-              @click="onDeleteFact(fact)"
-            >
-              {{ isDeleting(fact.id) ? 'Удаляю…' : 'Удалить' }}
-            </button>
-          </div>
+            <p class="memory-fact__content">{{ fact.content }}</p>
 
-          <p class="memory-fact__content">{{ fact.content }}</p>
+            <dl class="memory-fact__meta" aria-label="Метаданные факта">
+              <div class="memory-fact__meta-item">
+                <dt class="memory-fact__meta-term">Важность</dt>
+                <dd class="memory-fact__meta-value">{{ formatImportance(fact.importance) }}</dd>
+              </div>
+              <div class="memory-fact__meta-item">
+                <dt class="memory-fact__meta-term">Последний раз</dt>
+                <dd class="memory-fact__meta-value">
+                  <time :datetime="fact.last_seen_at">{{ formatDate(fact.last_seen_at) }}</time>
+                </dd>
+              </div>
+              <div class="memory-fact__meta-item">
+                <dt class="memory-fact__meta-term">Запомнено</dt>
+                <dd class="memory-fact__meta-value">
+                  <time :datetime="fact.created_at">{{ formatDate(fact.created_at) }}</time>
+                </dd>
+              </div>
+            </dl>
+          </article>
+        </li>
+      </ul>
 
-          <dl class="memory-fact__meta" aria-label="Метаданные факта">
-            <div class="memory-fact__meta-item">
-              <dt class="memory-fact__meta-term">Важность</dt>
-              <dd class="memory-fact__meta-value">{{ formatImportance(fact.importance) }}</dd>
-            </div>
-            <div class="memory-fact__meta-item">
-              <dt class="memory-fact__meta-term">Последний раз</dt>
-              <dd class="memory-fact__meta-value">
-                <time :datetime="fact.last_seen_at">{{ formatDate(fact.last_seen_at) }}</time>
-              </dd>
-            </div>
-            <div class="memory-fact__meta-item">
-              <dt class="memory-fact__meta-term">Запомнено</dt>
-              <dd class="memory-fact__meta-value">
-                <time :datetime="fact.created_at">{{ formatDate(fact.created_at) }}</time>
-              </dd>
-            </div>
-          </dl>
-        </article>
-      </li>
-    </ul>
-
-    <p
-      v-if="isLoading && facts.length > 0"
-      class="memory-tab__status memory-tab__status--inline"
-      role="status"
-      aria-live="polite"
-    >
-      Обновляю список…
-    </p>
+      <p
+        v-if="isLoading && facts.length > 0"
+        class="memory-tab__status memory-tab__status--inline"
+        role="status"
+        aria-live="polite"
+      >
+        Обновляю список…
+      </p>
+    </template>
   </section>
 </template>
 

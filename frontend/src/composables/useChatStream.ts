@@ -435,7 +435,7 @@ export function useChatStream(): UseChatStreamReturn {
   async function loadHistory(): Promise<void> {
     error.value = null
     try {
-      const response = await listMessages()
+      const response = await listMessages('')
       messages.value = response.messages.slice()
 
       const restartUserMessageId = findAutoRestartUserMessageId()
@@ -462,7 +462,7 @@ export function useChatStream(): UseChatStreamReturn {
     isSending.value = true
 
     try {
-      const response = await postMessage(content)
+      const response = await postMessage('', content)
       const userMessage = response.message
       messages.value.push(userMessage)
 
@@ -486,7 +486,7 @@ export function useChatStream(): UseChatStreamReturn {
     markReplyPendingForUser(userMessageId)
 
     try {
-      const accepted = await retryReply(userMessageId)
+      const accepted = await retryReply('', userMessageId)
       lastFailedUserMessageId = null
       isTyping.value = true
       isSending.value = false

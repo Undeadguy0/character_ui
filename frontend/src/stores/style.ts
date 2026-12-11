@@ -19,6 +19,7 @@ const DEFAULT_PROFILE_ERROR = 'Не удалось загрузить настр
 const DEFAULT_HISTORY_ERROR = 'Не удалось загрузить историю изменений стиля. Попробуйте ещё раз.'
 const DEFAULT_REFRESH_ERROR = 'Не удалось обновить данные стиля. Попробуйте ещё раз.'
 const DEFAULT_RESET_ERROR = 'Не удалось сбросить стиль. Попробуйте ещё раз.'
+const NO_CHARACTER_ERROR = 'Персонаж не выбран.'
 
 function toStyleError(err: unknown, fallback: string): string {
   return getSafeErrorMessage(err, fallback)
@@ -27,11 +28,13 @@ function toStyleError(err: unknown, fallback: string): string {
 /**
  * Style store.
  *
- * Stores the current style profile and auditable change history.
- * Supports loading profile/history, applying feedback results, and resetting
- * the style to defaults with explicit loading/empty/error states.
+ * Stores the current style profile and auditable change history for the
+ * selected character. Supports loading profile/history, applying feedback
+ * results, and resetting the style to defaults with explicit loading/empty/error
+ * states.
  */
 export const useStyleStore = defineStore('style', () => {
+  const characterId = ref<string | null>(null)
   const profile = ref<StyleProfile | null>(null)
   const history = ref<StyleChangeEvent[]>([])
   const historyTotal = ref(0)
@@ -60,18 +63,42 @@ export const useStyleStore = defineStore('style', () => {
   }
 
   /**
-   * Loads current style profile from GET /api/style.
-   * Preserves existing history; updates profile on success.
+   * Sets the active character context for style data.
+   * Clears previously loaded character-specific state when the character changes.
    */
-  async function loadProfile(): Promise<StyleProfileResponse> {
+  function setCharacterId(id: string | null): void {
+    if (characterId.value === id) return
+    characterId.value = id
+    profile.value = null
+    history.value = []
+    historyTotal.value = 0
+    pendingRequests.value = 0
+    error.value = null
+  }
+
+  /**
+   * Loads current style profile from GET /api/characters/{character_id}/style.
+   * Preserves existing history; updates profile on success.
+   * No-op when no character is selected.
+   */
+  async function loadProfile(): Promise<StyleProfileResponse | null> {
+    const currentCharacterId = characterId.value
+    if (!currentCharacterId) {
+      profile.value = null
+      return null
+    }
+
     error.value = null
     beginRequest()
     try {
-      const response = await getStyleProfile()
+      const response = await getStyleProfile(currentCharacterId)
+      if (characterId.value !== currentCharacterId) return null
       applyProfile(response)
       return response
     } catch (err) {
-      error.value = toStyleError(err, DEFAULT_PROFILE_ERROR)
+      if (characterId.value === currentCharacterId) {
+        error.value = toStyleError(err, DEFAULT_PROFILE_ERROR)
+      }
       throw err
     } finally {
       endRequest()
@@ -79,22 +106,33 @@ export const useStyleStore = defineStore('style', () => {
   }
 
   /**
-   * Loads style change history from GET /api/style/history.
+   * Loads style change history from GET /api/characters/{character_id}/style/history.
    * API returns newest-first items; this order is preserved.
+   * No-op when no character is selected.
    */
   async function loadHistory(
     options: { limit?: number; offset?: number } = {},
   ): Promise<StyleChangeEvent[]> {
+    const currentCharacterId = characterId.value
+    if (!currentCharacterId) {
+      history.value = []
+      historyTotal.value = 0
+      return history.value
+    }
+
     error.value = null
     beginRequest()
     try {
-      const response = await listStyleHistory(options)
+      const response = await listStyleHistory(currentCharacterId, options)
+      if (characterId.value !== currentCharacterId) return history.value
       // Newest-first order comes from the API contract; preserve it.
       history.value = response.items.slice()
       historyTotal.value = response.total
       return history.value
     } catch (err) {
-      error.value = toStyleError(err, DEFAULT_HISTORY_ERROR)
+      if (characterId.value === currentCharacterId) {
+        error.value = toStyleError(err, DEFAULT_HISTORY_ERROR)
+      }
       throw err
     } finally {
       endRequest()
@@ -104,17 +142,29 @@ export const useStyleStore = defineStore('style', () => {
   /**
    * Refreshes both profile and history.
    * Uses parallel requests; keeps any successfully loaded data on partial failure.
+   * No-op when no character is selected.
    */
   async function refresh(
     options: { limit?: number; offset?: number } = {},
   ): Promise<void> {
+    const currentCharacterId = characterId.value
+    if (!currentCharacterId) {
+      profile.value = null
+      history.value = []
+      historyTotal.value = 0
+      error.value = null
+      return
+    }
+
     error.value = null
     beginRequest()
     try {
       const [profileResult, historyResult] = await Promise.allSettled([
-        getStyleProfile(),
-        listStyleHistory(options),
+        getStyleProfile(currentCharacterId),
+        listStyleHistory(currentCharacterId, options),
       ])
+
+      if (characterId.value !== currentCharacterId) return
 
       if (profileResult.status === 'fulfilled') {
         applyProfile(profileResult.value)
@@ -149,6 +199,10 @@ export const useStyleStore = defineStore('style', () => {
   ): Promise<void> {
     applyProfile(response.profile)
     error.value = null
+
+    const currentCharacterId = characterId.value
+    if (!currentCharacterId) return
+
     try {
       await loadHistory(historyOptions)
     } catch (err) {
@@ -159,30 +213,45 @@ export const useStyleStore = defineStore('style', () => {
   }
 
   /**
-   * Resets style adaptation to defaults via POST /api/style/reset.
+   * Resets style adaptation to defaults via POST /api/characters/{character_id}/style/reset.
    * Applies the returned default profile and refreshes history.
    */
   async function resetStyleToDefaults(
     historyOptions: { limit?: number; offset?: number } = {},
   ): Promise<StyleResetResponse> {
+    const currentCharacterId = characterId.value
+    if (!currentCharacterId) {
+      const err = new Error(NO_CHARACTER_ERROR)
+      error.value = NO_CHARACTER_ERROR
+      throw err
+    }
+
     error.value = null
     beginRequest()
     try {
-      const response = await resetStyleApi()
+      const response = await resetStyleApi(currentCharacterId)
+      if (characterId.value !== currentCharacterId) return response
+
       applyProfile(response.profile)
 
       try {
-        const historyResponse = await listStyleHistory(historyOptions)
-        history.value = historyResponse.items.slice()
-        historyTotal.value = historyResponse.total
+        const historyResponse = await listStyleHistory(currentCharacterId, historyOptions)
+        if (characterId.value === currentCharacterId) {
+          history.value = historyResponse.items.slice()
+          historyTotal.value = historyResponse.total
+        }
       } catch (historyErr) {
         // Reset already succeeded and profile is authoritative; keep it.
-        error.value = toStyleError(historyErr, DEFAULT_HISTORY_ERROR)
+        if (characterId.value === currentCharacterId) {
+          error.value = toStyleError(historyErr, DEFAULT_HISTORY_ERROR)
+        }
       }
 
       return response
     } catch (err) {
-      error.value = toStyleError(err, DEFAULT_RESET_ERROR)
+      if (characterId.value === currentCharacterId) {
+        error.value = toStyleError(err, DEFAULT_RESET_ERROR)
+      }
       throw err
     } finally {
       endRequest()
@@ -190,6 +259,7 @@ export const useStyleStore = defineStore('style', () => {
   }
 
   function reset(): void {
+    characterId.value = null
     profile.value = null
     history.value = []
     historyTotal.value = 0
@@ -198,12 +268,14 @@ export const useStyleStore = defineStore('style', () => {
   }
 
   return {
+    characterId,
     profile,
     history,
     historyTotal,
     isLoading,
     error,
     isEmpty,
+    setCharacterId,
     clearError,
     loadProfile,
     loadHistory,

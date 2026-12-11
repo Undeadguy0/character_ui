@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 import ErrorBanner from '@/components/common/ErrorBanner.vue'
+import { useCharactersStore } from '@/stores/characters'
 import { useStyleStore } from '@/stores/style'
 import type {
   StyleChangeEvent,
@@ -9,6 +10,7 @@ import type {
   StyleParameterName,
 } from '@/types/style'
 
+const charactersStore = useCharactersStore()
 const styleStore = useStyleStore()
 
 type ResetPhase = 'idle' | 'confirm' | 'pending' | 'success' | 'error'
@@ -65,6 +67,10 @@ interface ParameterRow {
   isDefault: boolean
 }
 
+const selectedCharacterId = computed(() => charactersStore.selectedCharacterId)
+const hasSelectedCharacter = computed(() => !!selectedCharacterId.value)
+const selectedCharacterName = computed(() => charactersStore.selectedCharacter?.name?.trim() || '')
+
 const parameterRows = computed<ParameterRow[]>(() => {
   const profile = styleStore.profile
   if (!profile) return []
@@ -99,14 +105,20 @@ const parameterRows = computed<ParameterRow[]>(() => {
 const hasProfile = computed(() => styleStore.profile !== null)
 const hasHistory = computed(() => styleStore.history.length > 0)
 const showEmptyState = computed(
-  () => !styleStore.isLoading && !hasProfile.value && !hasHistory.value && !styleStore.error,
+  () =>
+    hasSelectedCharacter.value &&
+    !styleStore.isLoading &&
+    !hasProfile.value &&
+    !hasHistory.value &&
+    !styleStore.error,
 )
 
 onMounted(() => {
-  void loadStyleData()
+  syncCharacterContext(selectedCharacterId.value)
 })
 
 async function loadStyleData(): Promise<void> {
+  if (!selectedCharacterId.value) return
   resetMessage.value = null
   resetPhase.value = 'idle'
   try {
@@ -121,6 +133,7 @@ async function retryLoad(): Promise<void> {
 }
 
 function startResetConfirm(): void {
+  if (!hasSelectedCharacter.value) return
   resetMessage.value = null
   resetPhase.value = 'confirm'
 }
@@ -132,7 +145,7 @@ function cancelReset(): void {
 }
 
 async function confirmReset(): Promise<void> {
-  if (resetPhase.value === 'pending') return
+  if (!selectedCharacterId.value || resetPhase.value === 'pending') return
   resetPhase.value = 'pending'
   resetMessage.value = null
 
@@ -151,6 +164,23 @@ async function confirmReset(): Promise<void> {
       styleStore.error ?? 'Не удалось сбросить стиль. Попробуйте ещё раз.'
   }
 }
+
+function syncCharacterContext(characterId: string | null): void {
+  resetPhase.value = 'idle'
+  resetMessage.value = null
+  styleStore.setCharacterId(characterId)
+  if (characterId) {
+    void loadStyleData()
+  }
+}
+
+watch(
+  selectedCharacterId,
+  (characterId) => {
+    syncCharacterContext(characterId)
+  },
+  { immediate: false },
+)
 
 function toNumber(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
@@ -219,21 +249,35 @@ function changeStatusLabel(event: StyleChangeEvent): string {
         <p class="style-tab__eyebrow">Стиль</p>
         <h2 class="style-tab__title">Как персонаж отвечает</h2>
         <p class="style-tab__subtitle">
-          Здесь видно текущие настройки стиля, историю изменений и причину каждого изменения.
+          <template v-if="selectedCharacterName">
+            Здесь видно настройки стиля персонажа «{{ selectedCharacterName }}», историю изменений и причину каждого изменения.
+          </template>
+          <template v-else>
+            Здесь видно настройки стиля выбранного персонажа, историю изменений и причину каждого изменения.
+          </template>
         </p>
       </div>
 
       <button
         type="button"
         class="style-tab__refresh-btn"
-        :disabled="styleStore.isLoading"
+        :disabled="styleStore.isLoading || !hasSelectedCharacter"
         @click="retryLoad"
       >
         Обновить
       </button>
     </header>
 
-    <div v-if="styleStore.isLoading" class="style-tab__state" role="status" aria-live="polite">
+    <div
+      v-if="!hasSelectedCharacter"
+      class="style-tab__state style-tab__state--empty"
+      role="status"
+      aria-live="polite"
+    >
+      Выберите персонажа, чтобы посмотреть и настроить его стиль общения.
+    </div>
+
+    <div v-else-if="styleStore.isLoading" class="style-tab__state" role="status" aria-live="polite">
       <span class="style-tab__spinner" aria-hidden="true" />
       <span>Загружаем настройки стиля…</span>
     </div>

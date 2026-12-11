@@ -7,14 +7,16 @@ import type { MemoryFact } from '@/types/memory'
 
 const DEFAULT_LIST_ERROR = 'Не удалось загрузить память. Попробуйте ещё раз.'
 const DEFAULT_DELETE_ERROR = 'Не удалось удалить факт. Попробуйте ещё раз.'
+const NO_CHARACTER_ERROR = 'Персонаж не выбран.'
 
 /**
  * Memory facts store.
  *
- * Holds memory tab state and actions: list facts and delete a fact with
- * optimistic removal and rollback on error.
+ * Holds memory tab state for the selected character and actions: list facts
+ * and delete a fact with optimistic removal and rollback on error.
  */
 export const useMemoryStore = defineStore('memory', () => {
+  const characterId = ref<string | null>(null)
   const facts = ref<MemoryFact[]>([])
   const isLoading = ref(false)
   const error = ref<string | null>(null)
@@ -26,21 +28,45 @@ export const useMemoryStore = defineStore('memory', () => {
   }
 
   /**
-   * Loads active memory facts from GET /api/memory.
+   * Sets the active character context for memory data.
+   * Clears previously loaded character-specific state when the character changes.
+   */
+  function setCharacterId(id: string | null): void {
+    if (characterId.value === id) return
+    characterId.value = id
+    facts.value = []
+    isLoading.value = false
+    error.value = null
+  }
+
+  /**
+   * Loads active memory facts from GET /api/characters/{character_id}/memory/facts.
    * Replaces the current list on success.
+   * No-op when no character is selected.
    */
   async function loadFacts(limit?: number): Promise<MemoryFact[]> {
+    const currentCharacterId = characterId.value
+    if (!currentCharacterId) {
+      facts.value = []
+      return facts.value
+    }
+
     error.value = null
     isLoading.value = true
     try {
-      const response = await listMemoryFacts(limit)
+      const response = await listMemoryFacts(currentCharacterId, limit)
+      if (characterId.value !== currentCharacterId) return facts.value
       facts.value = response.items.slice()
       return facts.value
     } catch (err) {
-      error.value = getSafeErrorMessage(err, DEFAULT_LIST_ERROR)
+      if (characterId.value === currentCharacterId) {
+        error.value = getSafeErrorMessage(err, DEFAULT_LIST_ERROR)
+      }
       throw err
     } finally {
-      isLoading.value = false
+      if (characterId.value === currentCharacterId) {
+        isLoading.value = false
+      }
     }
   }
 
@@ -49,6 +75,12 @@ export const useMemoryStore = defineStore('memory', () => {
    * On failure, restores the removed fact to its original position and throws.
    */
   async function deleteFact(factId: string): Promise<void> {
+    const currentCharacterId = characterId.value
+    if (!currentCharacterId) {
+      error.value = NO_CHARACTER_ERROR
+      throw new Error(NO_CHARACTER_ERROR)
+    }
+
     const index = facts.value.findIndex((fact) => fact.id === factId)
     if (index === -1) return
 
@@ -57,27 +89,32 @@ export const useMemoryStore = defineStore('memory', () => {
     if (!removed) return
 
     try {
-      await deleteMemoryFact(factId)
+      await deleteMemoryFact(currentCharacterId, factId)
     } catch (err) {
       // Roll back optimistic removal at the original position.
-      const insertAt = Math.min(index, facts.value.length)
-      facts.value.splice(insertAt, 0, removed)
-      error.value = getSafeErrorMessage(err, DEFAULT_DELETE_ERROR)
+      if (characterId.value === currentCharacterId) {
+        const insertAt = Math.min(index, facts.value.length)
+        facts.value.splice(insertAt, 0, removed)
+        error.value = getSafeErrorMessage(err, DEFAULT_DELETE_ERROR)
+      }
       throw err
     }
   }
 
   function reset(): void {
+    characterId.value = null
     facts.value = []
     isLoading.value = false
     error.value = null
   }
 
   return {
+    characterId,
     facts,
     isLoading,
     error,
     isEmpty,
+    setCharacterId,
     clearError,
     loadFacts,
     deleteFact,

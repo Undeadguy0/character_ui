@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 
 import MoodBars from '@/components/character/MoodBars.vue'
+import { useCharactersStore } from '@/stores/characters'
 import { useMoodStore } from '@/stores/mood'
 import type { MoodAxis, MoodValues } from '@/types/mood'
 
@@ -40,7 +41,47 @@ const AXIS_DESCRIPTORS: Record<
   },
 }
 
+const charactersStore = useCharactersStore()
 const moodStore = useMoodStore()
+
+const selectedCharacter = computed(() => charactersStore.selectedCharacter)
+
+const characterInitial = computed(() => {
+  const name = selectedCharacter.value?.name?.trim()
+  if (!name) return '?'
+  return Array.from(name)[0]?.toUpperCase() ?? '?'
+})
+
+const characterLocation = computed(() => {
+  const character = selectedCharacter.value
+  if (!character) return ''
+  const parts = [character.city, character.country]
+    .map((value) => value?.trim())
+    .filter((value): value is string => Boolean(value))
+  return parts.join(', ')
+})
+
+const characterMeta = computed(() => {
+  if (characterLocation.value) return characterLocation.value
+  return 'Профиль персонажа'
+})
+
+const avatarAriaLabel = computed(() => {
+  const character = selectedCharacter.value
+  if (!character) return 'Персонаж не выбран'
+  if (characterLocation.value) return `${character.name}, ${characterLocation.value}`
+  return character.name
+})
+
+const backstoryText = computed(() => selectedCharacter.value?.backstory?.trim() || '')
+const loreText = computed(() => selectedCharacter.value?.lore?.trim() || '')
+
+const friends = computed(() => selectedCharacter.value?.friends ?? [])
+
+function formatFriendDetails(relationship: string, notes: string): string {
+  const parts = [relationship.trim(), notes.trim()].filter((value) => value.length > 0)
+  return parts.join(' · ')
+}
 
 function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 0
@@ -99,6 +140,7 @@ const moodFillWidth = computed(() => {
 })
 
 const statusText = computed(() => {
+  if (!selectedCharacter.value) return 'Выберите персонажа, чтобы увидеть настроение.'
   if (moodStore.isLoading && !moodStore.mood) return 'Загружаю настроение…'
   if (moodStore.error && !moodStore.mood) return 'Настроение пока недоступно'
   if (!moodStore.mood) return 'Настроение появится после первого разговора'
@@ -106,6 +148,7 @@ const statusText = computed(() => {
 })
 
 const statusTone = computed<'loading' | 'error' | 'empty' | null>(() => {
+  if (!selectedCharacter.value) return 'empty'
   if (moodStore.isLoading && !moodStore.mood) return 'loading'
   if (moodStore.error && !moodStore.mood) return 'error'
   if (!moodStore.mood) return 'empty'
@@ -128,21 +171,73 @@ function toggleBackground(): void {
 
 <template>
   <section class="character-panel" aria-label="Панель персонажа">
-    <header class="character-panel__header">
-      <div
-        class="character-panel__avatar"
-        role="img"
-        aria-label="Мира, библиотекарь из Калининграда"
-      >
-        <span class="character-panel__avatar-initial" aria-hidden="true">М</span>
-      </div>
+    <template v-if="selectedCharacter">
+      <header class="character-panel__header">
+        <div
+          class="character-panel__avatar"
+          role="img"
+          :aria-label="avatarAriaLabel"
+        >
+          <span class="character-panel__avatar-initial" aria-hidden="true">
+            {{ characterInitial }}
+          </span>
+        </div>
 
-      <div class="character-panel__identity">
-        <p class="character-panel__eyebrow">Персонаж</p>
-        <h1 class="character-panel__name">Мира</h1>
-        <p class="character-panel__meta">библиотекарь из Калининграда</p>
+        <div class="character-panel__identity">
+          <p class="character-panel__eyebrow">Персонаж</p>
+          <h1 class="character-panel__name">{{ selectedCharacter.name }}</h1>
+          <p class="character-panel__meta">{{ characterMeta }}</p>
+        </div>
+      </header>
+
+      <div class="character-panel__details" aria-label="Данные персонажа">
+        <div class="character-panel__detail-block">
+          <p class="character-panel__section-label">Биография</p>
+          <p v-if="backstoryText" class="character-panel__detail-text">{{ backstoryText }}</p>
+          <p v-else class="character-panel__detail-empty">Биография пока не заполнена.</p>
+        </div>
+
+        <div class="character-panel__detail-block">
+          <p class="character-panel__section-label">Лор</p>
+          <p v-if="loreText" class="character-panel__detail-text">{{ loreText }}</p>
+          <p v-else class="character-panel__detail-empty">Лор пока не заполнен.</p>
+        </div>
+
+        <div class="character-panel__detail-block">
+          <p class="character-panel__section-label">Город и страна</p>
+          <p v-if="characterLocation" class="character-panel__detail-text">{{ characterLocation }}</p>
+          <p v-else class="character-panel__detail-empty">Место не указано.</p>
+        </div>
+
+        <div class="character-panel__detail-block">
+          <p class="character-panel__section-label">Друзья и связи</p>
+          <ul v-if="friends.length > 0" class="character-panel__friends">
+            <li
+              v-for="friend in friends"
+              :key="friend.id || `${friend.name}-${friend.relationship}`"
+              class="character-panel__friend"
+            >
+              <span class="character-panel__friend-name">{{ friend.name }}</span>
+              <span
+                v-if="formatFriendDetails(friend.relationship, friend.notes)"
+                class="character-panel__friend-meta"
+              >
+                {{ formatFriendDetails(friend.relationship, friend.notes) }}
+              </span>
+            </li>
+          </ul>
+          <p v-else class="character-panel__detail-empty">Связи пока не добавлены.</p>
+        </div>
       </div>
-    </header>
+    </template>
+
+    <div v-else class="character-panel__empty-state" role="status" aria-live="polite">
+      <p class="character-panel__eyebrow">Персонаж</p>
+      <h1 class="character-panel__name">Персонаж не выбран</h1>
+      <p class="character-panel__empty-text">
+        Выберите персонажа из списка, чтобы увидеть его профиль, настроение и историю.
+      </p>
+    </div>
 
     <div class="character-panel__mood" aria-labelledby="mood-summary-title">
       <div class="character-panel__mood-head">
@@ -258,17 +353,19 @@ function toggleBackground(): void {
   border-radius: 9999px;
   border: 1px solid var(--color-fiction-line, #c79a4c);
   background:
-    radial-gradient(circle at 35% 30%, var(--color-primary-container) 0%, transparent 58%),
-    linear-gradient(180deg, var(--color-surface-container-high) 0%, var(--color-surface2) 100%);
-  color: var(--color-primary);
+    radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 42%),
+    linear-gradient(160deg, #f6ead7 0%, #ead7bd 45%, #d8c3a4 100%);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35) inset;
   display: grid;
   place-items: center;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-surface) 70%, transparent);
 }
 
 .character-panel__avatar-initial {
-  font: 600 40px/1 var(--font-heading);
-  letter-spacing: -0.02em;
+  font-family: var(--font-display, Georgia, 'Times New Roman', serif);
+  font-size: 44px;
+  line-height: 1;
+  color: #5c4527;
+  transform: translateY(-1px);
 }
 
 .character-panel__identity {
@@ -277,227 +374,321 @@ function toggleBackground(): void {
 
 .character-panel__eyebrow {
   margin: 0 0 4px;
-  font: 500 10px/14px var(--font-mono);
+  font-size: 12px;
+  line-height: 1.2;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--color-on-surface-variant);
+  color: var(--color-on-surface-muted);
 }
 
 .character-panel__name {
   margin: 0;
-  font: 600 28px/34px var(--font-heading);
-  letter-spacing: -0.02em;
+  font-family: var(--font-display, Georgia, 'Times New Roman', serif);
+  font-size: 40px;
+  line-height: 1;
+  font-weight: 600;
   color: var(--color-on-surface);
+  letter-spacing: -0.01em;
 }
 
 .character-panel__meta {
-  margin: 4px 0 0;
-  font: 400 13px/18px var(--font-sans);
-  color: var(--color-on-surface-variant);
+  margin: 8px 0 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--color-on-surface-muted);
+}
+
+.character-panel__details {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.character-panel__detail-block {
+  min-width: 0;
+}
+
+.character-panel__detail-block + .character-panel__detail-block {
+  padding-top: 10px;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.character-panel__detail-text {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-on-surface);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.character-panel__detail-empty {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-on-surface-muted);
+}
+
+.character-panel__friends {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.character-panel__friend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.character-panel__friend-name {
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--color-on-surface);
+  word-break: break-word;
+}
+
+.character-panel__friend-meta {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-on-surface-muted);
+  word-break: break-word;
+}
+
+.character-panel__empty-state {
+  padding: 18px 16px;
+  border: 1px dashed var(--color-border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.character-panel__empty-text {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--color-on-surface-muted);
 }
 
 .character-panel__mood {
-  padding: var(--space-md);
-  border: 1px solid var(--color-outline-variant);
-  border-radius: var(--radius-md);
-  background: var(--color-surface2);
+  padding: 14px 14px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.35);
 }
 
 .character-panel__mood-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-sm);
+  gap: 12px;
+  margin-bottom: 10px;
 }
 
 .character-panel__section-label {
   margin: 0;
-  font: 600 11px/16px var(--font-sans);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-on-surface-variant);
+  font-size: 13px;
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--color-on-surface);
 }
 
 .character-panel__mood-caption {
   margin: 0;
-  font: 500 10px/14px var(--font-mono);
-  letter-spacing: 0.04em;
-  color: var(--color-on-surface-variant);
-}
-
-.character-panel__mood-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--color-on-surface-muted);
 }
 
 .character-panel__mood-main {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  min-width: 0;
 }
 
 .character-panel__mood-emoji {
-  flex: 0 0 auto;
-  font-size: 32px;
+  font-size: 24px;
   line-height: 1;
   margin-top: 2px;
+  flex: 0 0 auto;
 }
 
 .character-panel__mood-text {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 auto;
 }
 
 .character-panel__mood-label {
   margin: 0;
-  font: 600 16px/24px var(--font-sans);
+  font-size: 16px;
+  line-height: 1.35;
   color: var(--color-on-surface);
-  text-wrap: pretty;
+  font-weight: 500;
 }
 
 .character-panel__mood-value {
-  margin: 2px 0 0;
+  margin: 4px 0 0;
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 6px;
+  color: var(--color-on-surface-muted);
 }
 
 .character-panel__mood-value-number {
-  font: 600 24px/28px var(--font-heading);
-  letter-spacing: -0.01em;
-  color: var(--color-primary);
+  font-size: 14px;
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--color-on-surface);
+  font-variant-numeric: tabular-nums;
 }
 
 .character-panel__mood-value-hint {
-  font: 400 12px/16px var(--font-sans);
-  color: var(--color-on-surface-variant);
+  font-size: 12px;
+  line-height: 1.2;
 }
 
 .character-panel__track {
+  margin-top: 12px;
   width: 100%;
-  height: 6px;
+  height: 8px;
   border-radius: 9999px;
-  background: var(--color-mood-track);
+  background: rgba(92, 69, 39, 0.12);
   overflow: hidden;
 }
 
 .character-panel__track-fill {
   height: 100%;
-  min-width: 0;
   border-radius: inherit;
-  background: linear-gradient(
-    90deg,
-    var(--color-fiction-line, #c79a4c) 0%,
-    var(--color-primary) 100%
-  );
-  transition: width var(--duration-medium1, 250ms) var(--ease-standard, ease);
+  background: linear-gradient(90deg, #d8b46a 0%, #b88746 100%);
+  transition: width 180ms ease;
 }
 
 .character-panel__status {
   margin: 0;
   padding: 10px 0 2px;
-  font: 400 14px/21px var(--font-sans);
-  color: var(--color-on-surface-variant);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-on-surface-muted);
 }
 
 .character-panel__status--loading {
-  color: var(--color-on-surface-variant);
+  color: var(--color-on-surface-muted);
 }
 
 .character-panel__status--error {
-  color: var(--color-error);
+  color: #8a4b3a;
 }
 
 .character-panel__background {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.24);
 }
 
 .character-panel__background-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--space-sm);
+  gap: 10px;
 }
 
 .character-panel__background-toggle {
-  flex: 0 0 auto;
-  min-height: 44px;
-  padding: 8px 10px;
-  border: 1px solid var(--color-outline-variant);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-primary);
-  font: 500 12px/16px var(--font-sans);
+  appearance: none;
+  border: 1px solid var(--color-border);
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--color-on-surface);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  padding: 6px 10px;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .character-panel__background-toggle:hover {
-  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+  background: rgba(255, 255, 255, 0.8);
 }
 
 .character-panel__background-toggle:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid rgba(184, 135, 70, 0.45);
   outline-offset: 2px;
 }
 
 .character-panel__background-note {
-  margin: 0;
-  font: 400 12px/18px var(--font-sans);
-  color: var(--color-on-surface-variant);
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-on-surface-muted);
 }
 
 .character-panel__background-body {
-  min-width: 0;
+  margin-top: 10px;
 }
 
 .character-panel__background-body--hidden {
-  padding: 0;
+  margin-top: 8px;
 }
 
 .character-panel__background-collapsed {
   margin: 0;
-  padding: var(--space-sm) 0 0;
-  font: 400 12px/18px var(--font-sans);
-  color: var(--color-on-surface-variant);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-on-surface-muted);
 }
 
 .character-panel__note {
   margin: 0;
-  font: 400 12px/18px var(--font-sans);
-  color: var(--color-on-surface-variant);
+  padding-top: 2px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--color-on-surface-muted);
 }
 
-@media (max-width: 719px) {
+@media (max-width: 720px) {
   .character-panel {
-    padding: var(--space-lg);
-    gap: var(--space-md);
+    padding: 16px;
+    gap: 16px;
   }
 
   .character-panel__avatar {
-    width: 76px;
-    height: 76px;
-    flex-basis: 76px;
+    width: 88px;
+    height: 88px;
+    flex-basis: 88px;
   }
 
   .character-panel__avatar-initial {
-    font-size: 30px;
+    font-size: 36px;
   }
 
   .character-panel__name {
-    font-size: 24px;
-    line-height: 32px;
+    font-size: 34px;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .character-panel__track-fill {
-    transition: none;
+@media (max-width: 420px) {
+  .character-panel__header {
+    align-items: flex-start;
+  }
+
+  .character-panel__mood-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .character-panel__background-head {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 </style>

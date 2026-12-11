@@ -3,6 +3,8 @@
  * Field names use API snake_case for fidelity with JSON payloads.
  */
 
+import type { Character } from './character'
+
 /** Lifecycle status of a lore/profile suggestion. */
 export type LoreSuggestionStatus = 'pending' | 'accepted' | 'rejected'
 
@@ -43,7 +45,7 @@ export interface LoreSuggestionResponse {
 export interface LoreSuggestionAcceptResponse {
   suggestion: LoreSuggestion
   /** Optionally included updated character payload. */
-  character?: Record<string, unknown>
+  character?: Character
 }
 
 /** Response containing a list of lore suggestions (newest-first). */

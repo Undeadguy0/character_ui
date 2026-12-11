@@ -1,6 +1,6 @@
 /**
  * News API client for real RSS sources and cached news items.
- * Backend routes: /api/news, /api/news/refresh, /api/news/sources...
+ * Backend routes: /api/characters/{character_id}/news...
  */
 
 import { apiGet, apiPost, apiRequest } from './client'
@@ -14,48 +14,60 @@ import type {
   NewsSourceUpdateRequest,
 } from '@/types/news'
 
-const NEWS_PATH = '/api/news'
-const NEWS_SOURCES_PATH = '/api/news/sources'
-
-function newsSourcePath(sourceId: string): string {
-  return `${NEWS_SOURCES_PATH}/${encodeURIComponent(sourceId)}`
+function newsBasePath(characterId: string): string {
+  return `/api/characters/${encodeURIComponent(characterId)}/news`
 }
 
-/** GET /api/news - list cached real news items (never fictional stories). */
-export function listNews(limit?: number): Promise<NewsListResponse> {
+function newsSourcesPath(characterId: string): string {
+  return `${newsBasePath(characterId)}/sources`
+}
+
+function newsSourcePath(characterId: string, sourceId: string): string {
+  return `${newsSourcesPath(characterId)}/${encodeURIComponent(sourceId)}`
+}
+
+/** GET /api/characters/{character_id}/news - list cached real news items (never fictional stories). */
+export function listNews(characterId: string, limit?: number): Promise<NewsListResponse> {
   const query = limit === undefined ? '' : `?limit=${encodeURIComponent(String(limit))}`
-  return apiGet<NewsListResponse>(`${NEWS_PATH}${query}`)
+  return apiGet<NewsListResponse>(`${newsBasePath(characterId)}${query}`)
 }
 
-/** POST /api/news/refresh - refresh all sources or one source when source_id is provided. */
-export function refreshNews(request: NewsRefreshRequest = {}): Promise<NewsRefreshResponse> {
-  return apiPost<NewsRefreshResponse>(`${NEWS_PATH}/refresh`, request)
+/** POST /api/characters/{character_id}/news/refresh - refresh all sources or one source when source_id is provided. */
+export function refreshNews(
+  characterId: string,
+  request: NewsRefreshRequest = {},
+): Promise<NewsRefreshResponse> {
+  return apiPost<NewsRefreshResponse>(`${newsBasePath(characterId)}/refresh`, request)
 }
 
-/** GET /api/news/sources - list configured RSS/Atom news sources. */
-export function listNewsSources(): Promise<NewsSourceListResponse> {
-  return apiGet<NewsSourceListResponse>(NEWS_SOURCES_PATH)
+/** GET /api/characters/{character_id}/news/sources - list configured RSS/Atom news sources. */
+export function listNewsSources(characterId: string): Promise<NewsSourceListResponse> {
+  return apiGet<NewsSourceListResponse>(newsSourcesPath(characterId))
 }
 
-/** POST /api/news/sources - create a news source. */
-export function createNewsSource(request: NewsSourceCreateRequest): Promise<NewsSource> {
-  return apiPost<NewsSource>(NEWS_SOURCES_PATH, request)
+/** POST /api/characters/{character_id}/news/sources - create a news source. */
+export function createNewsSource(
+  characterId: string,
+  request: NewsSourceCreateRequest,
+): Promise<NewsSource> {
+  return apiPost<NewsSource>(newsSourcesPath(characterId), request)
 }
 
-/** PATCH /api/news/sources/{sourceId} - update a news source. */
+/** PATCH /api/characters/{character_id}/news/sources/{source_id} - update a news source. */
 export function updateNewsSource(
+  characterId: string,
   sourceId: string,
   request: NewsSourceUpdateRequest,
 ): Promise<NewsSource> {
-  return apiRequest<NewsSource>(newsSourcePath(sourceId), {
+  return apiRequest<NewsSource>(newsSourcePath(characterId, sourceId), {
     method: 'PATCH',
     body: request,
   })
 }
 
-/** DELETE /api/news/sources/{sourceId} - delete a news source and its cached items. */
-export function deleteNewsSource(sourceId: string): Promise<void> {
-  return apiRequest<void>(newsSourcePath(sourceId), {
+/** DELETE /api/characters/{character_id}/news/sources/{source_id} - delete a news source and its cached items. */
+export function deleteNewsSource(characterId: string, sourceId: string): Promise<void> {
+  return apiRequest<void>(newsSourcePath(characterId, sourceId), {
     method: 'DELETE',
     emptyResponse: true,
   })

@@ -1,19 +1,27 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
+import { useCharactersStore } from '@/stores/characters'
 import { useNewsStore } from '@/stores/news'
-import type { NewsItem, NewsScope } from '@/types/news'
+import type { NewsItem, NewsScope, NewsSource, NewsSourceCreateRequest } from '@/types/news'
 
+const charactersStore = useCharactersStore()
 const newsStore = useNewsStore()
 
-const hasItems = computed(() => newsStore.items.length > 0)
-const showEmpty = computed(() => !newsStore.isLoading && !newsStore.error && !hasItems.value)
-const showError = computed(() => !newsStore.isLoading && !!newsStore.error && !hasItems.value)
-const showList = computed(() => hasItems.value)
+const selectedCharacterId = computed(() => charactersStore.selectedCharacterId)
+const hasSelectedCharacter = computed(() => !!selectedCharacterId.value)
+const selectedCharacterName = computed(() => charactersStore.selectedCharacter?.name?.trim() || '')
 
-const refreshLabel = computed(() =>
-  newsStore.isRefreshing ? 'Обновляем…' : 'Обновить',
+const hasItems = computed(() => newsStore.items.length > 0)
+const showEmpty = computed(
+  () => hasSelectedCharacter.value && !newsStore.isLoading && !newsStore.error && !hasItems.value,
 )
+const showError = computed(
+  () => hasSelectedCharacter.value && !newsStore.isLoading && !!newsStore.error && !hasItems.value,
+)
+const showList = computed(() => hasSelectedCharacter.value && hasItems.value)
+
+const refreshLabel = computed(() => (newsStore.isRefreshing ? 'Обновляем…' : 'Обновить'))
 
 const itemCountLabel = computed(() => {
   const count = newsStore.items.length
@@ -21,8 +29,34 @@ const itemCountLabel = computed(() => {
   return String(count)
 })
 
+type SourceFormMode = 'create' | 'edit'
+
+const isSourceFormOpen = ref(false)
+const sourceFormMode = ref<SourceFormMode>('create')
+const editingSourceId = ref<string | null>(null)
+const sourceName = ref('')
+const sourceFeedUrl = ref('')
+const sourceScope = ref<NewsScope>('city')
+const sourceEnabled = ref(true)
+const sourceFormError = ref<string | null>(null)
+const sourceSubmitting = ref(false)
+const deletingSourceIds = ref<Set<string>>(new Set())
+const refreshingSourceIds = ref<Set<string>>(new Set())
+
 function scopeLabel(scope: NewsScope): string {
   return scope === 'city' ? 'Город' : 'Страна'
+}
+
+function sourceStatusLabel(source: NewsSource): string {
+  if (source.last_error) return 'Ошибка'
+  if (source.last_success_at) return 'Ок'
+  return 'Ещё не обновлялся'
+}
+
+function sourceStatusClass(source: NewsSource): string {
+  if (source.last_error) return 'news-tab__source-status--error'
+  if (source.last_success_at) return 'news-tab__source-status--ok'
+  return 'news-tab__source-status--idle'
 }
 
 function formatDate(iso: string | null | undefined): string {
@@ -69,7 +103,119 @@ function itemAriaLabel(item: NewsItem): string {
   return `Новость: ${item.title}. Источник: ${item.source_name}. ${datePrefix(item)}: ${date}`
 }
 
+function isDeletingSource(sourceId: string): boolean {
+  return deletingSourceIds.value.has(sourceId)
+}
+
+function isRefreshingSource(sourceId: string): boolean {
+  return refreshingSourceIds.value.has(sourceId)
+}
+
+function markSet(setRef: { value: Set<string> }, id: string, on: boolean): void {
+  const next = new Set(setRef.value)
+  if (on) next.add(id)
+  else next.delete(id)
+  setRef.value = next
+}
+
+function resetSourceForm(): void {
+  isSourceFormOpen.value = false
+  sourceFormMode.value = 'create'
+  editingSourceId.value = null
+  sourceName.value = ''
+  sourceFeedUrl.value = ''
+  sourceScope.value = 'city'
+  sourceEnabled.value = true
+  sourceFormError.value = null
+  sourceSubmitting.value = false
+}
+
+function openCreateSourceForm(): void {
+  resetSourceForm()
+  isSourceFormOpen.value = true
+  sourceFormMode.value = 'create'
+}
+
+function openEditSourceForm(source: NewsSource): void {
+  isSourceFormOpen.value = true
+  sourceFormMode.value = 'edit'
+  editingSourceId.value = source.id
+  sourceName.value = source.name
+  sourceFeedUrl.value = source.feed_url
+  sourceScope.value = source.scope
+  sourceEnabled.value = source.enabled
+  sourceFormError.value = null
+}
+
+function validateSourceForm(): string | null {
+  if (!sourceName.value.trim()) return 'Укажите название источника.'
+  if (!sourceFeedUrl.value.trim()) return 'Укажите URL RSS/Atom-ленты.'
+  try {
+    const url = new URL(sourceFeedUrl.value.trim())
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return 'URL должен начинаться с http:// или https://.'
+    }
+  } catch {
+    return 'Укажите корректный URL источника.'
+  }
+  return null
+}
+
+async function submitSourceForm(): Promise<void> {
+  if (!selectedCharacterId.value || sourceSubmitting.value) return
+  const validationError = validateSourceForm()
+  if (validationError) {
+    sourceFormError.value = validationError
+    return
+  }
+
+  sourceSubmitting.value = true
+  sourceFormError.value = null
+  try {
+    if (sourceFormMode.value === 'create') {
+      const request: NewsSourceCreateRequest = {
+        name: sourceName.value.trim(),
+        feed_url: sourceFeedUrl.value.trim(),
+        scope: sourceScope.value,
+        enabled: sourceEnabled.value,
+      }
+      await newsStore.createSource(request)
+    } else if (editingSourceId.value) {
+      await newsStore.updateSource(editingSourceId.value, {
+        name: sourceName.value.trim(),
+        feed_url: sourceFeedUrl.value.trim(),
+        scope: sourceScope.value,
+        enabled: sourceEnabled.value,
+      })
+    }
+    resetSourceForm()
+  } catch {
+    sourceFormError.value = newsStore.error ?? 'Не удалось сохранить источник.'
+  } finally {
+    sourceSubmitting.value = false
+  }
+}
+
+async function handleDeleteSource(source: NewsSource): Promise<void> {
+  if (!selectedCharacterId.value || isDeletingSource(source.id)) return
+  const confirmed = window.confirm(`Удалить источник «${source.name}»? Его новости тоже будут удалены.`)
+  if (!confirmed) return
+
+  markSet(deletingSourceIds, source.id, true)
+  try {
+    await newsStore.removeSource(source.id)
+    if (editingSourceId.value === source.id) {
+      resetSourceForm()
+    }
+  } catch {
+    // Store exposes a user-safe error message.
+  } finally {
+    markSet(deletingSourceIds, source.id, false)
+  }
+}
+
 async function handleRefresh(): Promise<void> {
+  if (!selectedCharacterId.value) return
   try {
     await newsStore.refresh()
   } catch {
@@ -77,16 +223,47 @@ async function handleRefresh(): Promise<void> {
   }
 }
 
-async function loadInitial(): Promise<void> {
+async function handleRefreshSource(source: NewsSource): Promise<void> {
+  if (!selectedCharacterId.value || isRefreshingSource(source.id)) return
+  markSet(refreshingSourceIds, source.id, true)
   try {
-    await newsStore.loadItems()
+    await newsStore.refresh(source.id)
+  } catch {
+    // Store exposes a user-safe error message.
+  } finally {
+    markSet(refreshingSourceIds, source.id, false)
+  }
+}
+
+async function loadInitial(): Promise<void> {
+  if (!selectedCharacterId.value) return
+  try {
+    await newsStore.loadAll()
   } catch {
     // Store exposes a user-safe error message.
   }
 }
 
+function syncCharacterContext(characterId: string | null): void {
+  resetSourceForm()
+  deletingSourceIds.value = new Set()
+  refreshingSourceIds.value = new Set()
+  newsStore.setCharacterId(characterId)
+  if (characterId) {
+    void loadInitial()
+  }
+}
+
+watch(
+  selectedCharacterId,
+  (characterId) => {
+    syncCharacterContext(characterId)
+  },
+  { immediate: false },
+)
+
 onMounted(() => {
-  void loadInitial()
+  syncCharacterContext(selectedCharacterId.value)
 })
 </script>
 
@@ -96,13 +273,18 @@ onMounted(() => {
       <div class="news-tab__title-wrap">
         <p class="news-tab__eyebrow">Реальные новости</p>
         <div class="news-tab__title-row">
-          <h2 class="news-tab__title">Лента города</h2>
+          <h2 class="news-tab__title">Лента персонажа</h2>
           <span v-if="itemCountLabel" class="news-tab__count" aria-label="Количество новостей">
             {{ itemCountLabel }}
           </span>
         </div>
         <p class="news-tab__subtitle">
-          Новости из реальных RSS-источников. Это не вымышленные истории персонажа.
+          <template v-if="selectedCharacterName">
+            Новости из RSS-источников персонажа «{{ selectedCharacterName }}». Это не вымышленные истории.
+          </template>
+          <template v-else>
+            Новости из реальных RSS-источников выбранного персонажа. Это не вымышленные истории.
+          </template>
         </p>
       </div>
 
@@ -110,7 +292,7 @@ onMounted(() => {
         <button
           type="button"
           class="news-tab__refresh-btn"
-          :disabled="newsStore.isLoading || newsStore.isRefreshing"
+          :disabled="!hasSelectedCharacter || newsStore.isLoading || newsStore.isRefreshing"
           :aria-busy="newsStore.isRefreshing"
           aria-label="Обновить список новостей"
           @click="handleRefresh"
@@ -160,160 +342,327 @@ onMounted(() => {
     </div>
 
     <div
-      v-if="newsStore.isLoading && !hasItems"
-      class="news-tab__loading"
-      role="status"
-      aria-live="polite"
-      aria-label="Загрузка новостей"
-    >
-      <ul class="news-tab__skeleton-list" aria-hidden="true">
-        <li v-for="n in 3" :key="n" class="news-tab__skeleton-item">
-          <span class="news-tab__skeleton-line news-tab__skeleton-line--meta" />
-          <span class="news-tab__skeleton-line news-tab__skeleton-line--title" />
-          <span class="news-tab__skeleton-line news-tab__skeleton-line--body" />
-          <span class="news-tab__skeleton-line news-tab__skeleton-line--link" />
-        </li>
-      </ul>
-      <span class="sr-only">Загружаю новости…</span>
-    </div>
-
-    <div
-      v-else-if="showError"
-      class="news-tab__state news-tab__state--error"
-      role="alert"
-      aria-live="polite"
-    >
-      <p class="news-tab__state-title">Не удалось загрузить новости</p>
-      <p class="news-tab__state-body">{{ newsStore.error }}</p>
-      <button
-        type="button"
-        class="news-tab__retry-btn"
-        :disabled="newsStore.isLoading || newsStore.isRefreshing"
-        @click="loadInitial"
-      >
-        Попробовать ещё раз
-      </button>
-    </div>
-
-    <div
-      v-else-if="showEmpty"
+      v-if="!hasSelectedCharacter"
       class="news-tab__state news-tab__state--empty"
       role="status"
       aria-live="polite"
     >
-      <span class="news-tab__state-icon" aria-hidden="true">
-        <svg
-          width="28"
-          height="28"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.6"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path d="M4 5h12a2 2 0 0 1 2 2v11a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1Z" />
-          <path d="M18 8h2a1 1 0 0 1 1 1v8a2 2 0 0 1-2 2H6" />
-          <path d="M7 9h7" />
-          <path d="M7 13h7" />
-          <path d="M7 16h4" />
-        </svg>
-      </span>
-      <p class="news-tab__state-title">Пока нет новостей</p>
+      <p class="news-tab__state-title">Персонаж не выбран</p>
       <p class="news-tab__state-body">
-        Когда появятся свежие новости из настроенных источников, они отобразятся здесь. Можно
-        нажать «Обновить», чтобы проверить ленту сейчас.
+        Выберите персонажа, чтобы посмотреть его новости и настроить RSS-источники.
       </p>
-      <button
-        type="button"
-        class="news-tab__retry-btn"
-        :disabled="newsStore.isLoading || newsStore.isRefreshing"
-        @click="handleRefresh"
-      >
-        Обновить ленту
-      </button>
     </div>
 
-    <div v-else-if="showList" class="news-tab__content">
-      <p
-        v-if="newsStore.error"
-        class="news-tab__inline-error"
+    <template v-else>
+      <section class="news-tab__sources" aria-label="Источники новостей персонажа">
+        <div class="news-tab__sources-header">
+          <div>
+            <h3 class="news-tab__sources-title">Источники RSS</h3>
+            <p class="news-tab__sources-subtitle">
+              Источники привязаны к выбранному персонажу и не смешиваются с другими персонажами.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="news-tab__secondary-btn"
+            :disabled="newsStore.isLoading || newsStore.isRefreshing"
+            @click="openCreateSourceForm"
+          >
+            Добавить источник
+          </button>
+        </div>
+
+        <form
+          v-if="isSourceFormOpen"
+          class="news-tab__source-form"
+          aria-label="Форма источника новостей"
+          @submit.prevent="submitSourceForm"
+        >
+          <div class="news-tab__form-grid">
+            <label class="news-tab__field">
+              <span class="news-tab__field-label">Название</span>
+              <input
+                v-model="sourceName"
+                class="news-tab__input"
+                type="text"
+                name="source-name"
+                autocomplete="off"
+                placeholder="Например: Новости Калининграда"
+                :disabled="sourceSubmitting"
+              />
+            </label>
+
+            <label class="news-tab__field">
+              <span class="news-tab__field-label">Область</span>
+              <select
+                v-model="sourceScope"
+                class="news-tab__input"
+                name="source-scope"
+                :disabled="sourceSubmitting"
+              >
+                <option value="city">Город</option>
+                <option value="country">Страна</option>
+              </select>
+            </label>
+
+            <label class="news-tab__field news-tab__field--wide">
+              <span class="news-tab__field-label">URL RSS/Atom</span>
+              <input
+                v-model="sourceFeedUrl"
+                class="news-tab__input"
+                type="url"
+                name="source-feed-url"
+                autocomplete="off"
+                placeholder="https://example.com/rss.xml"
+                :disabled="sourceSubmitting"
+              />
+            </label>
+
+            <label class="news-tab__checkbox-field">
+              <input
+                v-model="sourceEnabled"
+                type="checkbox"
+                name="source-enabled"
+                :disabled="sourceSubmitting"
+              />
+              <span>Источник включён</span>
+            </label>
+          </div>
+
+          <p v-if="sourceFormError" class="news-tab__form-error" role="alert">
+            {{ sourceFormError }}
+          </p>
+
+          <div class="news-tab__form-actions">
+            <button
+              type="submit"
+              class="news-tab__retry-btn"
+              :disabled="sourceSubmitting"
+            >
+              {{ sourceSubmitting ? 'Сохраняю…' : (sourceFormMode === 'create' ? 'Сохранить источник' : 'Сохранить изменения') }}
+            </button>
+            <button
+              type="button"
+              class="news-tab__secondary-btn"
+              :disabled="sourceSubmitting"
+              @click="resetSourceForm"
+            >
+              Отмена
+            </button>
+          </div>
+        </form>
+
+        <p v-if="newsStore.sources.length === 0 && !newsStore.isLoading" class="news-tab__sources-empty">
+          У этого персонажа пока нет источников. Добавьте RSS/Atom-ленту, чтобы показывать реальные новости.
+        </p>
+
+        <ul v-else class="news-tab__sources-list" aria-label="Список источников новостей">
+          <li v-for="source in newsStore.sources" :key="source.id" class="news-tab__source-item">
+            <div class="news-tab__source-main">
+              <div class="news-tab__source-title-row">
+                <p class="news-tab__source-name">{{ source.name }}</p>
+                <span class="news-tab__source-badge">{{ scopeLabel(source.scope) }}</span>
+                <span
+                  class="news-tab__source-badge"
+                  :class="source.enabled ? 'news-tab__source-badge--enabled' : 'news-tab__source-badge--disabled'"
+                >
+                  {{ source.enabled ? 'Включён' : 'Выключен' }}
+                </span>
+                <span class="news-tab__source-status" :class="sourceStatusClass(source)">
+                  {{ sourceStatusLabel(source) }}
+                </span>
+              </div>
+              <p class="news-tab__source-url" :title="source.feed_url">{{ source.feed_url }}</p>
+              <p class="news-tab__source-meta">
+                <span>Последняя попытка: {{ formatDate(source.last_fetched_at) }}</span>
+                <span v-if="source.last_error" class="news-tab__source-error-text"> · {{ source.last_error }}</span>
+              </p>
+            </div>
+            <div class="news-tab__source-actions">
+              <button
+                type="button"
+                class="news-tab__small-btn"
+                :disabled="isRefreshingSource(source.id) || newsStore.isRefreshing"
+                @click="handleRefreshSource(source)"
+              >
+                {{ isRefreshingSource(source.id) ? 'Обновляем…' : 'Обновить' }}
+              </button>
+              <button
+                type="button"
+                class="news-tab__small-btn"
+                :disabled="isDeletingSource(source.id)"
+                @click="openEditSourceForm(source)"
+              >
+                Изменить
+              </button>
+              <button
+                type="button"
+                class="news-tab__small-btn news-tab__small-btn--danger"
+                :disabled="isDeletingSource(source.id)"
+                @click="handleDeleteSource(source)"
+              >
+                {{ isDeletingSource(source.id) ? 'Удаляю…' : 'Удалить' }}
+              </button>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <div
+        v-if="newsStore.isLoading && !hasItems"
+        class="news-tab__loading"
+        role="status"
+        aria-live="polite"
+        aria-label="Загрузка новостей"
+      >
+        <ul class="news-tab__skeleton-list" aria-hidden="true">
+          <li v-for="n in 3" :key="n" class="news-tab__skeleton-item">
+            <span class="news-tab__skeleton-line news-tab__skeleton-line--meta" />
+            <span class="news-tab__skeleton-line news-tab__skeleton-line--title" />
+            <span class="news-tab__skeleton-line news-tab__skeleton-line--body" />
+            <span class="news-tab__skeleton-line news-tab__skeleton-line--link" />
+          </li>
+        </ul>
+        <span class="sr-only">Загружаю новости…</span>
+      </div>
+
+      <div
+        v-else-if="showError"
+        class="news-tab__state news-tab__state--error"
+        role="alert"
+        aria-live="polite"
+      >
+        <p class="news-tab__state-title">Не удалось загрузить новости</p>
+        <p class="news-tab__state-body">{{ newsStore.error }}</p>
+        <button
+          type="button"
+          class="news-tab__retry-btn"
+          :disabled="newsStore.isLoading || newsStore.isRefreshing"
+          @click="loadInitial"
+        >
+          Попробовать ещё раз
+        </button>
+      </div>
+
+      <div
+        v-else-if="showEmpty"
+        class="news-tab__state news-tab__state--empty"
         role="status"
         aria-live="polite"
       >
-        {{ newsStore.error }}
-      </p>
+        <span class="news-tab__state-icon" aria-hidden="true">
+          <svg
+            width="28"
+            height="28"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M4 5h12a2 2 0 0 1 2 2v11a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1Z" />
+            <path d="M18 8h2a1 1 0 0 1 1 1v8a2 2 0 0 1-2 2H6" />
+            <path d="M7 9h7" />
+            <path d="M7 13h7" />
+            <path d="M7 16h4" />
+          </svg>
+        </span>
+        <p class="news-tab__state-title">Пока нет новостей</p>
+        <p class="news-tab__state-body">
+          Когда появятся свежие новости из настроенных источников, они отобразятся здесь. Можно
+          нажать «Обновить», чтобы проверить ленту сейчас.
+        </p>
+        <button
+          type="button"
+          class="news-tab__retry-btn"
+          :disabled="newsStore.isLoading || newsStore.isRefreshing"
+          @click="handleRefresh"
+        >
+          Обновить ленту
+        </button>
+      </div>
 
-      <ul class="news-tab__list" aria-label="Список реальных новостей">
-        <li v-for="item in newsStore.items" :key="item.id" class="news-tab__item">
-          <article class="news-card" :aria-label="itemAriaLabel(item)">
-            <div class="news-card__top">
-              <div class="news-card__source">
-                <span class="news-card__source-avatar" aria-hidden="true">
-                  {{ sourceInitial(item.source_name) }}
-                </span>
-                <div class="news-card__source-meta">
-                  <p class="news-card__source-name">
-                    <span class="sr-only">Источник: </span>{{ item.source_name }}
-                  </p>
-                  <p class="news-card__date-wrap">
-                    <span class="sr-only">{{ datePrefix(item) }}: </span>
-                    <time
-                      class="news-card__date"
-                      :datetime="displayDateIso(item)"
-                    >{{ displayDate(item) }}</time>
-                  </p>
+      <div v-else-if="showList" class="news-tab__content">
+        <p
+          v-if="newsStore.error"
+          class="news-tab__inline-error"
+          role="status"
+          aria-live="polite"
+        >
+          {{ newsStore.error }}
+        </p>
+
+        <ul class="news-tab__list" aria-label="Список реальных новостей">
+          <li v-for="item in newsStore.items" :key="item.id" class="news-tab__item">
+            <article class="news-card" :aria-label="itemAriaLabel(item)">
+              <div class="news-card__top">
+                <div class="news-card__source">
+                  <span class="news-card__source-avatar" aria-hidden="true">
+                    {{ sourceInitial(item.source_name) }}
+                  </span>
+                  <div class="news-card__source-meta">
+                    <p class="news-card__source-name">
+                      <span class="sr-only">Источник: </span>{{ item.source_name }}
+                    </p>
+                    <p class="news-card__date-wrap">
+                      <span class="sr-only">{{ datePrefix(item) }}: </span>
+                      <time
+                        class="news-card__date"
+                        :datetime="displayDateIso(item)"
+                      >{{ displayDate(item) }}</time>
+                    </p>
+                  </div>
+                </div>
+
+                <div class="news-card__badges" aria-label="Метки новости">
+                  <span class="news-card__badge news-card__badge--real">Реальная новость</span>
+                  <span class="news-card__badge news-card__badge--scope">{{ scopeLabel(item.scope) }}</span>
                 </div>
               </div>
 
-              <div class="news-card__badges" aria-label="Метки новости">
-                <span class="news-card__badge news-card__badge--real">Реальная новость</span>
-                <span class="news-card__badge news-card__badge--scope">{{ scopeLabel(item.scope) }}</span>
-              </div>
-            </div>
+              <h3 class="news-card__title">{{ item.title }}</h3>
 
-            <h3 class="news-card__title">{{ item.title }}</h3>
+              <p v-if="item.summary" class="news-card__summary">{{ item.summary }}</p>
 
-            <p v-if="item.summary" class="news-card__summary">{{ item.summary }}</p>
-
-            <div class="news-card__footer">
-              <a
-                class="news-card__source-link"
-                :href="item.original_url"
-                target="_blank"
-                rel="noopener noreferrer"
-                :aria-label="`Открыть оригинал: ${item.title} (откроется в новой вкладке)`"
-              >
-                <span>Читать источник</span>
-                <svg
-                  class="news-card__link-icon"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
+              <div class="news-card__footer">
+                <a
+                  class="news-card__source-link"
+                  :href="item.original_url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  :aria-label="`Открыть оригинал: ${item.title} (откроется в новой вкладке)`"
                 >
-                  <path d="M7 17 17 7" />
-                  <path d="M7 7h10v10" />
-                </svg>
-                <span class="sr-only">(откроется в новой вкладке)</span>
-              </a>
+                  <span>Читать источник</span>
+                  <svg
+                    class="news-card__link-icon"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M7 17 17 7" />
+                    <path d="M7 7h10v10" />
+                  </svg>
+                  <span class="sr-only">(откроется в новой вкладке)</span>
+                </a>
 
-              <p class="news-card__origin-note" aria-hidden="true">
-                Оригинальный источник
-              </p>
-            </div>
-          </article>
-        </li>
-      </ul>
-    </div>
+                <p class="news-card__origin-note" aria-hidden="true">
+                  Оригинальный источник
+                </p>
+              </div>
+            </article>
+          </li>
+        </ul>
+      </div>
+    </template>
   </section>
 </template>
-
 <style scoped>
 .news-tab {
   display: flex;
@@ -839,6 +1188,251 @@ onMounted(() => {
   .news-tab__retry-btn,
   .news-card__source-link {
     transition: none;
+  }
+}
+
+/* Sources management (per selected character) */
+.news-tab__sources {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface);
+}
+
+.news-tab__sources-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.news-tab__sources-title {
+  margin: 0;
+  font: 600 16px/22px var(--font-sans);
+  color: var(--color-on-surface);
+}
+
+.news-tab__sources-subtitle {
+  margin: 4px 0 0;
+  font: 400 12px/18px var(--font-sans);
+  color: var(--color-on-surface-variant);
+}
+
+.news-tab__secondary-btn,
+.news-tab__small-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-outline);
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+  font: 500 12px/16px var(--font-sans);
+  cursor: pointer;
+}
+
+.news-tab__small-btn {
+  min-height: 32px;
+  padding: 5px 10px;
+}
+
+.news-tab__secondary-btn:hover:not(:disabled),
+.news-tab__small-btn:hover:not(:disabled) {
+  background: var(--color-surface-container);
+}
+
+.news-tab__secondary-btn:disabled,
+.news-tab__small-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.news-tab__small-btn--danger {
+  color: var(--color-error, #b3261e);
+  border-color: var(--color-error-soft-border, var(--color-outline));
+}
+
+.news-tab__source-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-container-low);
+  border: 1px solid var(--color-outline-variant);
+}
+
+.news-tab__form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  gap: var(--space-md);
+}
+
+.news-tab__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.news-tab__field--wide {
+  grid-column: 1 / -1;
+}
+
+.news-tab__field-label {
+  font: 500 12px/16px var(--font-sans);
+  color: var(--color-on-surface-variant);
+}
+
+.news-tab__input {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-outline);
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+  font: 400 13px/18px var(--font-sans);
+}
+
+.news-tab__input:focus-visible,
+.news-tab__secondary-btn:focus-visible,
+.news-tab__small-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.news-tab__checkbox-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 400 13px/18px var(--font-sans);
+  color: var(--color-on-surface);
+}
+
+.news-tab__form-error {
+  margin: 0;
+  font: 400 12px/18px var(--font-sans);
+  color: var(--color-error, #b3261e);
+}
+
+.news-tab__form-actions {
+  display: flex;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+
+.news-tab__sources-empty {
+  margin: 0;
+  font: 400 13px/20px var(--font-sans);
+  color: var(--color-on-surface-variant);
+}
+
+.news-tab__sources-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.news-tab__source-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-container-low);
+}
+
+.news-tab__source-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.news-tab__source-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.news-tab__source-name {
+  margin: 0;
+  font: 600 14px/20px var(--font-sans);
+  color: var(--color-on-surface);
+}
+
+.news-tab__source-badge,
+.news-tab__source-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface);
+  font: 500 11px/16px var(--font-sans);
+  color: var(--color-on-surface-variant);
+}
+
+.news-tab__source-badge--enabled {
+  color: var(--color-primary);
+}
+
+.news-tab__source-badge--disabled {
+  opacity: 0.8;
+}
+
+.news-tab__source-status--ok {
+  color: var(--color-primary);
+}
+
+.news-tab__source-status--error {
+  color: var(--color-error, #b3261e);
+}
+
+.news-tab__source-url {
+  margin: 6px 0 0;
+  font: 400 12px/18px var(--font-mono);
+  color: var(--color-on-surface-variant);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.news-tab__source-meta {
+  margin: 6px 0 0;
+  font: 400 12px/18px var(--font-sans);
+  color: var(--color-on-surface-variant);
+}
+
+.news-tab__source-error-text {
+  color: var(--color-error, #b3261e);
+}
+
+.news-tab__source-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: none;
+}
+
+@media (max-width: 720px) {
+  .news-tab__form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .news-tab__source-item {
+    flex-direction: column;
   }
 }
 </style>
