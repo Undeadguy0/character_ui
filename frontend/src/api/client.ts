@@ -3,19 +3,39 @@
  * Does not handle or expose provider secrets.
  */
 
+import {
+  FALLBACK_ERROR_MESSAGE,
+  NETWORK_ERROR_MESSAGE,
+  PARSE_ERROR_MESSAGE,
+  parseErrorResponse,
+  type ErrorObject,
+} from '../types/api'
+
+export type { ApiErrorObject, ApiErrorResponse, ErrorObject, ErrorResponse } from '../types/api'
+export {
+  FALLBACK_ERROR_MESSAGE,
+  NETWORK_ERROR_MESSAGE,
+  PARSE_ERROR_MESSAGE,
+  getApiErrorMessage,
+  getErrorMessage,
+  isApiErrorObject,
+  isApiErrorResponse,
+  isErrorObject,
+  isErrorResponse,
+  parseApiErrorResponse,
+  parseErrorResponse,
+} from '../types/api'
+
 /** Base URL from Vite env; empty string = same-origin / Vite proxy. */
 const API_BASE_URL =
   ((import.meta as ImportMeta & { env: Record<string, string | undefined> }).env
     .VITE_API_URL) ?? ''
 
-const DEFAULT_ERROR_MESSAGE = 'Не удалось выполнить запрос. Попробуйте ещё раз.'
-const NETWORK_ERROR_MESSAGE = 'Нет соединения с сервером. Проверьте сеть и попробуйте ещё раз.'
-const PARSE_ERROR_MESSAGE = 'Получен некорректный ответ сервера.'
+/** @deprecated Use FALLBACK_ERROR_MESSAGE from '@/types/api'. Kept for compatibility. */
+export const DEFAULT_ERROR_MESSAGE = FALLBACK_ERROR_MESSAGE
 
-export interface ApiErrorBody {
-  code: string
-  message: string
-}
+/** Compatibility alias for shared error object shape. */
+export type ApiErrorBody = ErrorObject
 
 export class ApiError extends Error {
   readonly code: string
@@ -27,6 +47,21 @@ export class ApiError extends Error {
     this.code = code
     this.status = status
   }
+}
+
+/**
+ * Extract a user-safe Russian message from an unknown thrown value.
+ * Never inspects or logs raw payloads; only known-safe ApiError messages pass through.
+ */
+export function getSafeErrorMessage(
+  error: unknown,
+  fallback: string = FALLBACK_ERROR_MESSAGE,
+): string {
+  if (error instanceof ApiError) {
+    const message = error.message.trim()
+    return message.length > 0 ? message : fallback
+  }
+  return fallback
 }
 
 export function getApiBaseUrl(): string {
@@ -43,41 +78,24 @@ export function apiUrl(path: string): string {
   return `${base}${normalized}`
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
-
-function extractErrorBody(payload: unknown): ApiErrorBody | null {
-  if (!isRecord(payload)) {
-    return null
-  }
-  const error = payload.error
-  if (!isRecord(error)) {
-    return null
-  }
-  const code = error.code
-  const message = error.message
-  if (typeof code !== 'string' || typeof message !== 'string') {
-    return null
-  }
-  // Only forward code + user-safe message; never attach raw provider payloads.
-  return { code, message }
-}
-
-async function mapResponseError(response: Response): Promise<ApiError> {
+/**
+ * Safely parse a fetch Response body as an API error envelope.
+ * Returns a user-safe ApiError; never logs response bodies or secrets.
+ */
+export async function parseApiError(response: Response): Promise<ApiError> {
   let payload: unknown
   try {
     payload = await response.json()
   } catch {
-    return new ApiError('http_error', DEFAULT_ERROR_MESSAGE, response.status)
+    return new ApiError('http_error', FALLBACK_ERROR_MESSAGE, response.status)
   }
 
-  const body = extractErrorBody(payload)
+  const body = parseErrorResponse(payload)
   if (body) {
     return new ApiError(body.code, body.message, response.status)
   }
 
-  return new ApiError('http_error', DEFAULT_ERROR_MESSAGE, response.status)
+  return new ApiError('http_error', FALLBACK_ERROR_MESSAGE, response.status)
 }
 
 export type ApiRequestOptions = Omit<RequestInit, 'body'> & {
@@ -115,7 +133,7 @@ export async function apiRequest<T>(
   }
 
   if (!response.ok) {
-    throw await mapResponseError(response)
+    throw await parseApiError(response)
   }
 
   if (emptyResponse || response.status === 204) {
@@ -133,6 +151,9 @@ export async function apiRequest<T>(
     throw new ApiError('parse_error', PARSE_ERROR_MESSAGE, response.status)
   }
 }
+
+/** Compatibility alias requested by shared API helpers. */
+export const requestJson = apiRequest
 
 export function apiGet<T>(path: string, init?: Omit<ApiRequestOptions, 'method' | 'body'>): Promise<T> {
   return apiRequest<T>(path, { ...init, method: 'GET' })

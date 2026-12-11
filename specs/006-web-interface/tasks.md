@@ -33,15 +33,15 @@ description: "Task list for Web Interface feature implementation"
 
 ### Wave 1.1 (parallel)
 
-- [ ] T001 [P] Add Pinia dependency and Vue test tooling (vitest, @vue/test-utils, jsdom) in `frontend/package.json` and update `frontend/package-lock.json`
-- [ ] T002 [P] Replace placeholder theme tokens with "Дневник" design tokens from `design/tokens.css` in `frontend/src/styles/tokens.css` (preserve `data-theme` light/dark and `prefers-color-scheme` behavior)
-- [ ] T003 [P] Create Vitest config for Vue components in `frontend/vite.config.ts` and add test script/setup in `frontend/package.json` and `frontend/src/test/setup.ts`
+- [X] T001 [P] Add Pinia dependency and Vue test tooling (vitest, @vue/test-utils, jsdom) in `frontend/package.json` and update `frontend/package-lock.json`
+- [X] T002 [P] Replace placeholder theme tokens with "Дневник" design tokens from `design/tokens.css` in `frontend/src/styles/tokens.css` (preserve `data-theme` light/dark and `prefers-color-scheme` behavior)
+- [X] T003 [P] Create Vitest config for Vue components in `frontend/vite.config.ts` and add test script/setup in `frontend/package.json` and `frontend/src/test/setup.ts`
 
 ### Wave 1.2 (parallel, after 1.1)
 
-- [ ] T004 [P] Rework global base styles/typography for "Дневник" (Lora headings, Golos Text body, IBM Plex Mono meta, focus-visible, reduced-motion) in `frontend/src/styles/base.css` and `frontend/index.html`
-- [ ] T005 [P] Add frontend API error/type helpers shared by all tabs (ErrorResponse parsing, safe message fallback, no secret logging) in `frontend/src/api/client.ts` and `frontend/src/types/api.ts`
-- [ ] T006 [P] Initialize Pinia app bootstrap in `frontend/src/main.ts` and create store barrel/index in `frontend/src/stores/index.ts`
+- [X] T004 [P] Rework global base styles/typography for "Дневник" (Lora headings, Golos Text body, IBM Plex Mono meta, focus-visible, reduced-motion) in `frontend/src/styles/base.css` and `frontend/index.html`
+- [X] T005 [P] Add frontend API error/type helpers shared by all tabs (ErrorResponse parsing, safe message fallback, no secret logging) in `frontend/src/api/client.ts` and `frontend/src/types/api.ts`
+- [X] T006 [P] Initialize Pinia app bootstrap in `frontend/src/main.ts` and create store barrel/index in `frontend/src/stores/index.ts`
 
 **Checkpoint**: Frontend builds with Pinia/test setup and "Дневник" base styling.
 
