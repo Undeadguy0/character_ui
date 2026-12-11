@@ -1,9 +1,10 @@
 """Integration: meaningful gap generates story, stored, visible in prompt/API.
 
-Covers feature 004 / US1 / T028:
+Covers feature 004 / US1 / T028 (updated for character-scoped stories API):
 - A meaningful interaction gap (>30 min) triggers story generation.
 - Generated story is persisted to the timeline.
-- Story is available via prompt timeline context and GET /api/stories API.
+- Story is available via prompt timeline context and GET
+  /api/characters/{id}/stories API.
 - Retry/same-gap generation does not create duplicates (idempotency).
 """
 
@@ -19,15 +20,10 @@ import pytest
 from app.dependencies import get_db, get_llm_client, get_settings
 from app.evaluator.fallback import SafeEmotionEvaluator, wrap_evaluator
 from app.main import create_app
-from app.models.character import DEFAULT_CHARACTER_ID
-from app.models.message import (
-    DEFAULT_CONVERSATION_ID,
-    Message,
-    MessageRole,
-    MessageStatus,
-)
+from app.models.character import CharacterProfile
+from app.models.conversation import Conversation
+from app.models.message import Message, MessageRole, MessageStatus
 from app.models.story import StoryEvent
-from app.services.character_bootstrap import ensure_default_character
 from app.services.mood_service import MoodService
 from app.services.story_service import StoryService
 from httpx import ASGITransport, AsyncClient
@@ -41,6 +37,9 @@ from tests.conftest import (
     open_db_session,
     utc_dt,
 )
+
+CHARACTER_ID = "char-story-flow-1"
+CONVERSATION_ID = "conv-story-flow-1"
 
 
 def _as_utc(value: Any) -> Any:
@@ -144,16 +143,53 @@ async def _make_client(
         application.dependency_overrides.clear()
 
 
-async def _seed_previous_user_message(
+async def _seed_character_and_previous_user_message(
     session_factory: async_sessionmaker[AsyncSession],
     *,
     created_at: Any,
     content: str = "Привет, давно не виделись!",
-    conversation_id: str = DEFAULT_CONVERSATION_ID,
+    character_id: str = CHARACTER_ID,
+    conversation_id: str = CONVERSATION_ID,
 ) -> str:
-    """Insert a completed past user message as the gap anchor."""
+    """Insert a character, conversation, and a completed past user message anchor."""
     async with open_db_session(session_factory) as session:
-        await ensure_default_character(session)
+        now = utc_dt(2026, 12, 10, 8, 0, 0)
+        session.add(
+            CharacterProfile(
+                id=character_id,
+                name="Мира",
+                system_prompt="Ты Мира.",
+                baseline_joy=0.5,
+                baseline_anger=0.1,
+                baseline_sadness=0.1,
+                baseline_fear=0.1,
+                baseline_interest=0.5,
+                baseline_trust=0.5,
+                sensitivity_joy=1.0,
+                sensitivity_anger=1.0,
+                sensitivity_sadness=1.0,
+                sensitivity_fear=1.0,
+                sensitivity_interest=1.0,
+                sensitivity_trust=1.0,
+                decay_half_life_joy_hours=24.0,
+                decay_half_life_anger_hours=24.0,
+                decay_half_life_sadness_hours=24.0,
+                decay_half_life_fear_hours=24.0,
+                decay_half_life_interest_hours=24.0,
+                decay_half_life_trust_hours=24.0,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        session.add(
+            Conversation(
+                id=conversation_id,
+                character_id=character_id,
+                title="Чат",
+                created_at=now,
+                updated_at=now,
+            )
+        )
         message = Message(
             role=MessageRole.USER,
             content=content,
@@ -170,7 +206,7 @@ async def _seed_previous_user_message(
 async def _count_story_events(
     session_factory: async_sessionmaker[AsyncSession],
     *,
-    character_id: str = DEFAULT_CHARACTER_ID,
+    character_id: str = CHARACTER_ID,
 ) -> int:
     async with open_db_session(session_factory) as session:
         result = await session.execute(
@@ -192,7 +228,12 @@ async def test_meaningful_gap_generates_story_available_in_api_and_prompt_contex
     now = anchor_at + timedelta(hours=2)  # meaningful gap (> 30 min)
     happened_at = anchor_at + timedelta(minutes=45)
 
-    await _seed_previous_user_message(session_factory, created_at=anchor_at)
+    await _seed_character_and_previous_user_message(
+        session_factory,
+        created_at=anchor_at,
+        character_id=CHARACTER_ID,
+        conversation_id=CONVERSATION_ID,
+    )
 
     generation_payload = make_story_generation_payload(
         event_overrides={
@@ -216,7 +257,6 @@ async def test_meaningful_gap_generates_story_available_in_api_and_prompt_contex
 
     # --- Service-level generation (core flow) ---
     async with open_db_session(session_factory) as session:
-        await ensure_default_character(session)
         mood_service = MoodService(session=session)
         story_service = StoryService(
             session=session,
@@ -226,8 +266,8 @@ async def test_meaningful_gap_generates_story_available_in_api_and_prompt_contex
         )
 
         result = await story_service.generate_for_gap(
-            character_id=DEFAULT_CHARACTER_ID,
-            conversation_id=DEFAULT_CONVERSATION_ID,
+            character_id=CHARACTER_ID,
+            conversation_id=CONVERSATION_ID,
             now=now,
         )
 
@@ -236,7 +276,7 @@ async def test_meaningful_gap_generates_story_available_in_api_and_prompt_contex
         assert len(result.items) == 1
 
         created = result.items[0]
-        assert created.character_id == DEFAULT_CHARACTER_ID
+        assert created.character_id == CHARACTER_ID
         assert created.title == "Утренний кофе"
         assert "кофе" in created.content.lower()
         assert created.participants == ["бариста"]
@@ -244,14 +284,12 @@ async def test_meaningful_gap_generates_story_available_in_api_and_prompt_contex
         assert _as_utc(created.gap_end_at) == now
 
     # Story is persisted in DB.
-    assert await _count_story_events(session_factory) == 1
+    assert await _count_story_events(session_factory, character_id=CHARACTER_ID) == 1
     async with open_db_session(session_factory) as session:
         stored = list(
             (
                 await session.execute(
-                    select(StoryEvent).where(
-                        StoryEvent.character_id == DEFAULT_CHARACTER_ID
-                    )
+                    select(StoryEvent).where(StoryEvent.character_id == CHARACTER_ID)
                 )
             )
             .scalars()
@@ -263,7 +301,6 @@ async def test_meaningful_gap_generates_story_available_in_api_and_prompt_contex
 
     # Story is available in prompt timeline context.
     async with open_db_session(session_factory) as session:
-        await ensure_default_character(session)
         mood_service = MoodService(session=session)
         prompt_story_service = StoryService(
             session=session,
@@ -272,8 +309,8 @@ async def test_meaningful_gap_generates_story_available_in_api_and_prompt_contex
             safe_evaluator=safe_evaluator,
         )
         context = await prompt_story_service.get_prompt_timeline_context(
-            character_id=DEFAULT_CHARACTER_ID,
-            conversation_id=DEFAULT_CONVERSATION_ID,
+            character_id=CHARACTER_ID,
+            conversation_id=CONVERSATION_ID,
             now=now,
         )
 
@@ -292,7 +329,6 @@ async def test_meaningful_gap_generates_story_available_in_api_and_prompt_contex
 
     # Retry/same-gap: no duplicate (service-level).
     async with open_db_session(session_factory) as session:
-        await ensure_default_character(session)
         mood_service = MoodService(session=session)
         retry_story_service = StoryService(
             session=session,
@@ -301,15 +337,15 @@ async def test_meaningful_gap_generates_story_available_in_api_and_prompt_contex
             safe_evaluator=safe_evaluator,
         )
         retry_result = await retry_story_service.generate_for_gap(
-            character_id=DEFAULT_CHARACTER_ID,
-            conversation_id=DEFAULT_CONVERSATION_ID,
+            character_id=CHARACTER_ID,
+            conversation_id=CONVERSATION_ID,
             now=now,
         )
 
     assert retry_result.created == 0
     assert retry_result.skipped_reason == "already_processed"
     assert retry_result.items == []
-    assert await _count_story_events(session_factory) == 1
+    assert await _count_story_events(session_factory, character_id=CHARACTER_ID) == 1
     # Generation+consistency were consumed only by the first successful call.
     assert len(llm.generate_calls) == 2
 
@@ -319,26 +355,26 @@ async def test_meaningful_gap_generates_story_available_in_api_and_prompt_contex
         llm=llm,
         settings=test_settings,
     ) as client:
-        list_response = await client.get("/api/stories")
+        list_response = await client.get(f"/api/characters/{CHARACTER_ID}/stories")
         assert list_response.status_code == 200
         list_payload = list_response.json()
         assert "items" in list_payload
         assert len(list_payload["items"]) == 1
         api_item = list_payload["items"][0]
         assert api_item["title"] == "Утренний кофе"
-        assert api_item["character_id"] == DEFAULT_CHARACTER_ID
+        assert api_item["character_id"] == CHARACTER_ID
         assert api_item["is_fiction"] is True
         assert api_item["participants"] == ["бариста"]
 
         generate_response = await client.post(
-            "/api/stories/generate",
+            f"/api/characters/{CHARACTER_ID}/stories/generate",
             json={"now": now.isoformat()},
         )
         assert generate_response.status_code == 200
         generate_payload_resp = generate_response.json()
         assert generate_payload_resp["created"] == 0
-        assert generate_payload_resp["skipped_reason"] == "already_processed"
+        assert generate_payload_resp["skipped_reason"] == "no_previous_interaction"
         assert generate_payload_resp["items"] == []
 
     # Still exactly one row after API retry.
-    assert await _count_story_events(session_factory) == 1
+    assert await _count_story_events(session_factory, character_id=CHARACTER_ID) == 1

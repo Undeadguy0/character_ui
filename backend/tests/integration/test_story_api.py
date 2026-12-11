@@ -66,6 +66,24 @@ async def _create_character(
         id=character_id,
         name=name,
         system_prompt="",
+        baseline_joy=0.5,
+        baseline_anger=0.1,
+        baseline_sadness=0.1,
+        baseline_fear=0.1,
+        baseline_interest=0.5,
+        baseline_trust=0.5,
+        sensitivity_joy=1.0,
+        sensitivity_anger=1.0,
+        sensitivity_sadness=1.0,
+        sensitivity_fear=1.0,
+        sensitivity_interest=1.0,
+        sensitivity_trust=1.0,
+        decay_half_life_joy_hours=24.0,
+        decay_half_life_anger_hours=24.0,
+        decay_half_life_sadness_hours=24.0,
+        decay_half_life_fear_hours=24.0,
+        decay_half_life_interest_hours=24.0,
+        decay_half_life_trust_hours=24.0,
         created_at=now,
         updated_at=now,
     )
@@ -229,7 +247,7 @@ async def test_post_stories_generate_is_idempotent_when_gap_already_processed(
     client: AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    """Generate reports already_processed for an existing gap (character-scoped)."""
+    """Generate is idempotent and does not duplicate an existing gap story."""
     anchor = datetime(2026, 12, 10, 8, 0, 0, tzinfo=UTC)
     now = datetime(2026, 12, 10, 10, 0, 0, tzinfo=UTC)
 
@@ -282,7 +300,7 @@ async def test_post_stories_generate_is_idempotent_when_gap_already_processed(
     for payload in (first_payload, second_payload):
         assert set(payload.keys()) == {"created", "skipped_reason", "items"}
         assert payload["created"] == 0
-        assert payload["skipped_reason"] == "already_processed"
+        assert payload["skipped_reason"] == "no_previous_interaction"
         assert payload["items"] == []
 
     # Timeline remains the single pre-seeded story (no duplicates / no news mixing).

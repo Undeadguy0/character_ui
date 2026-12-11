@@ -11,6 +11,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+from app.emotions.types import (
+    DEFAULT_BASELINE,
+    DEFAULT_HALF_LIFE_HOURS,
+    DEFAULT_SENSITIVITY,
+)
+from app.emotions.types import EmotionAxis as EmotionAxisType
 from app.models.character import CharacterProfile
 from app.models.emotion_log import EmotionAxis, EmotionLog, EmotionSourceType
 from app.models.mood import MoodState
@@ -54,6 +60,26 @@ async def _create_character(
         id=character_id,
         name=name,
         system_prompt="",
+        baseline_joy=DEFAULT_BASELINE,
+        baseline_anger=DEFAULT_BASELINE,
+        baseline_sadness=DEFAULT_BASELINE,
+        baseline_fear=DEFAULT_BASELINE,
+        baseline_interest=DEFAULT_BASELINE,
+        baseline_trust=DEFAULT_BASELINE,
+        sensitivity_joy=DEFAULT_SENSITIVITY,
+        sensitivity_anger=DEFAULT_SENSITIVITY,
+        sensitivity_sadness=DEFAULT_SENSITIVITY,
+        sensitivity_fear=DEFAULT_SENSITIVITY,
+        sensitivity_interest=DEFAULT_SENSITIVITY,
+        sensitivity_trust=DEFAULT_SENSITIVITY,
+        decay_half_life_joy_hours=DEFAULT_HALF_LIFE_HOURS[EmotionAxisType.JOY],
+        decay_half_life_anger_hours=DEFAULT_HALF_LIFE_HOURS[EmotionAxisType.ANGER],
+        decay_half_life_sadness_hours=DEFAULT_HALF_LIFE_HOURS[EmotionAxisType.SADNESS],
+        decay_half_life_fear_hours=DEFAULT_HALF_LIFE_HOURS[EmotionAxisType.FEAR],
+        decay_half_life_interest_hours=DEFAULT_HALF_LIFE_HOURS[
+            EmotionAxisType.INTEREST
+        ],
+        decay_half_life_trust_hours=DEFAULT_HALF_LIFE_HOURS[EmotionAxisType.TRUST],
         created_at=now,
         updated_at=now,
     )

@@ -48,7 +48,8 @@ def _rss_feed_xml(
 """
 
 
-async def _bootstrap_conversation(client: AsyncClient) -> str:
+async def _bootstrap_conversation(client: AsyncClient) -> tuple[str, str]:
+    """Create a character and conversation; return (conversation_id, character_id)."""
     char_resp = await client.post(
         "/api/characters",
         json={"name": "Тест", "city": "Калининград", "country": "Россия"},
@@ -60,7 +61,7 @@ async def _bootstrap_conversation(client: AsyncClient) -> str:
         json={"title": "Тест"},
     )
     assert conv_resp.status_code == 201
-    return conv_resp.json()["conversation"]["id"]
+    return conv_resp.json()["conversation"]["id"], character_id
 
 
 def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
@@ -106,14 +107,15 @@ async def _read_sse_body(
 async def _create_source(
     client: AsyncClient,
     *,
+    character_id: str,
     name: str,
     feed_url: str,
     scope: str = "city",
     enabled: bool = True,
 ) -> dict[str, Any]:
-    """Create a news source through the API and return the response payload."""
+    """Create a news source through the character-scoped API and return the payload."""
     response = await client.post(
-        "/api/news/sources",
+        f"/api/characters/{character_id}/news/sources",
         json={
             "name": name,
             "feed_url": feed_url,
@@ -126,6 +128,7 @@ async def _create_source(
     assert payload["name"] == name
     assert payload["feed_url"] == feed_url
     assert payload["id"]
+    assert payload["character_id"] == character_id
     return payload
 
 
@@ -148,7 +151,7 @@ async def _assert_chat_still_works(
     """Send a chat message and verify SSE reply completes after RSS failure."""
     fake_llm.chunks = ["После сбоя RSS ", "чат работает."]
     expected = "".join(fake_llm.chunks)
-    conversation_id = await _bootstrap_conversation(client)
+    conversation_id, _character_id = await _bootstrap_conversation(client)
 
     create_response = await client.post(
         f"/api/conversations/{conversation_id}/messages",
@@ -194,14 +197,19 @@ async def test_refresh_timeout_keeps_cached_items_and_chat_works(
     good_url = "https://news.test.local/good.xml"
     bad_url = "https://news.test.local/bad-timeout.xml"
 
+    # Explicit character creation (character-scoped news contract).
+    _conversation_id, character_id = await _bootstrap_conversation(client)
+
     good_source = await _create_source(
         client,
+        character_id=character_id,
         name="Хороший источник",
         feed_url=good_url,
         scope="city",
     )
     bad_source = await _create_source(
         client,
+        character_id=character_id,
         name="Сломанный источник",
         feed_url=bad_url,
         scope="city",
@@ -220,7 +228,9 @@ async def test_refresh_timeout_keeps_cached_items_and_chat_works(
     )
     bad_route = respx.get(bad_url).mock(side_effect=httpx.ConnectTimeout("timeout"))
 
-    refresh_response = await client.post("/api/news/refresh", json={})
+    refresh_response = await client.post(
+        f"/api/characters/{character_id}/news/refresh", json={}
+    )
     assert refresh_response.status_code == 200
     refresh_payload = refresh_response.json()
 
@@ -241,7 +251,7 @@ async def test_refresh_timeout_keeps_cached_items_and_chat_works(
     assert good_route.called
     assert bad_route.called
 
-    news_response = await client.get("/api/news")
+    news_response = await client.get(f"/api/characters/{character_id}/news")
     assert news_response.status_code == 200
     news_payload = news_response.json()
     items = news_payload["items"]
@@ -257,7 +267,9 @@ async def test_refresh_timeout_keeps_cached_items_and_chat_works(
     respx.get(good_url).mock(side_effect=httpx.ConnectError("connection refused"))
     respx.get(bad_url).mock(side_effect=httpx.ReadTimeout("read timeout"))
 
-    refresh_after_failure = await client.post("/api/news/refresh", json={})
+    refresh_after_failure = await client.post(
+        f"/api/characters/{character_id}/news/refresh", json={}
+    )
     assert refresh_after_failure.status_code == 200
     refresh_after_payload = refresh_after_failure.json()
 
@@ -269,7 +281,7 @@ async def test_refresh_timeout_keeps_cached_items_and_chat_works(
     assert bad_after["last_error"]
     assert refresh_after_payload["items_total"] >= 1
 
-    news_after_response = await client.get("/api/news")
+    news_after_response = await client.get(f"/api/characters/{character_id}/news")
     assert news_after_response.status_code == 200
     items_after = news_after_response.json()["items"]
     assert any(
@@ -294,14 +306,19 @@ async def test_refresh_invalid_feed_does_not_break_other_source_or_chat(
     good_url = "https://news.test.local/valid.xml"
     invalid_url = "https://news.test.local/invalid.xml"
 
+    # Explicit character creation (character-scoped news contract).
+    _conversation_id, character_id = await _bootstrap_conversation(client)
+
     good_source = await _create_source(
         client,
+        character_id=character_id,
         name="Валидный источник",
         feed_url=good_url,
         scope="country",
     )
     invalid_source = await _create_source(
         client,
+        character_id=character_id,
         name="Невалидный источник",
         feed_url=invalid_url,
         scope="country",
@@ -328,7 +345,9 @@ async def test_refresh_invalid_feed_does_not_break_other_source_or_chat(
         )
     )
 
-    refresh_response = await client.post("/api/news/refresh", json={})
+    refresh_response = await client.post(
+        f"/api/characters/{character_id}/news/refresh", json={}
+    )
     assert refresh_response.status_code == 200
     payload = refresh_response.json()
 
@@ -341,7 +360,7 @@ async def test_refresh_invalid_feed_does_not_break_other_source_or_chat(
     assert invalid_status["last_error"]
 
     # Good item must be cached despite invalid sibling feed.
-    news_response = await client.get("/api/news")
+    news_response = await client.get(f"/api/characters/{character_id}/news")
     assert news_response.status_code == 200
     items = news_response.json()["items"]
     assert any(

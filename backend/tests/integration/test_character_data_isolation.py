@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from app.models.emotion_log import EmotionAxis, EmotionLog, EmotionSourceType
 from app.models.mood import MoodState
 from app.models.news import NewsItem, NewsSource
@@ -235,8 +236,8 @@ async def test_character_data_is_isolated_between_characters(
     mood_a = await client.get(f"/api/characters/{character_a_id}/mood")
     assert mood_a.status_code == 200
     mood_a_values = mood_a.json()["mood"]["values"]
-    assert mood_a_values["joy"] == 0.91
-    assert mood_a_values["trust"] == 0.93
+    assert mood_a_values["joy"] == pytest.approx(0.91)
+    assert mood_a_values["trust"] == pytest.approx(0.93)
 
     journal_a = await client.get(f"/api/characters/{character_a_id}/mood/journal")
     assert journal_a.status_code == 200
@@ -260,14 +261,15 @@ async def test_character_data_is_isolated_between_characters(
     assert news_a.status_code == 200
     news_a_items = news_a.json()["items"]
     assert seeded["news_item_id"] in _ids(news_a_items)
-    assert all(item.get("character_id") == character_a_id for item in news_a_items)
+    assert all(item.get("source_id") == seeded["source_id"] for item in news_a_items)
 
     style_a = await client.get(f"/api/characters/{character_a_id}/style")
     assert style_a.status_code == 200
     style_a_payload = style_a.json()
     style_a_profile = style_a_payload.get("profile", style_a_payload)
     assert style_a_profile["character_id"] == character_a_id
-    assert style_a_profile["verbosity"] == 0.92
+    verbosity_a = style_a_profile["parameters"]["verbosity"]["value"]
+    assert verbosity_a == pytest.approx(0.92)
 
     style_history_a = await client.get(
         f"/api/characters/{character_a_id}/style/history"
@@ -318,12 +320,13 @@ async def test_character_data_is_isolated_between_characters(
     mood_b_payload = mood_b.json()["mood"]
     assert mood_b_payload["character_id"] == character_b_id
     mood_b_values = mood_b_payload["values"]
-    assert mood_b_values["joy"] != 0.91
-    assert mood_b_values["trust"] != 0.93
+    assert mood_b_values["joy"] != pytest.approx(0.91)
+    assert mood_b_values["trust"] != pytest.approx(0.93)
 
     style_b = await client.get(f"/api/characters/{character_b_id}/style")
     assert style_b.status_code == 200
     style_b_payload = style_b.json()
     style_b_profile = style_b_payload.get("profile", style_b_payload)
     assert style_b_profile["character_id"] == character_b_id
-    assert style_b_profile["verbosity"] != 0.92
+    verbosity_b = style_b_profile["parameters"]["verbosity"]["value"]
+    assert verbosity_b != pytest.approx(0.92)

@@ -253,7 +253,11 @@ class TestStoryServiceGapDetectionAndIdempotency:
             safe_evaluator=FakeSafeEvaluator(),
         )
 
-        result = await service.generate_for_gap(now=now)
+        result = await service.generate_for_gap(
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+            now=now,
+        )
 
         assert result.created == 0
         assert result.skipped_reason == "gap_too_small"
@@ -272,7 +276,11 @@ class TestStoryServiceGapDetectionAndIdempotency:
             safe_evaluator=FakeSafeEvaluator(),
         )
 
-        result = await service.generate_for_gap(now=utc_dt(2026, 12, 10, 12, 0, 0))
+        result = await service.generate_for_gap(
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+            now=utc_dt(2026, 12, 10, 12, 0, 0),
+        )
 
         assert result.created == 0
         assert result.skipped_reason == "no_previous_interaction"
@@ -329,8 +337,16 @@ class TestStoryServiceGapDetectionAndIdempotency:
             safe_evaluator=FakeSafeEvaluator(),
         )
 
-        first = await service.generate_for_gap(now=now)
-        second = await service.generate_for_gap(now=now)
+        first = await service.generate_for_gap(
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+            now=now,
+        )
+        second = await service.generate_for_gap(
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+            now=now,
+        )
 
         assert first.created == 2
         assert first.skipped_reason is None
@@ -424,7 +440,11 @@ class TestStoryServiceGapDetectionAndIdempotency:
             safe_evaluator=FakeSafeEvaluator(),
         )
 
-        result = await service.generate_for_gap(now=now)
+        result = await service.generate_for_gap(
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+            now=now,
+        )
 
         assert result.created == 1
         assert result.skipped_reason is None
@@ -529,7 +549,11 @@ class TestStoryServiceConsistencyAndGrounding:
             safe_evaluator=FakeSafeEvaluator(),
         )
 
-        result = await service.generate_for_gap(now=now)
+        result = await service.generate_for_gap(
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+            now=now,
+        )
 
         assert result.created == 0
         assert result.skipped_reason == "no_valid_events"
@@ -580,7 +604,11 @@ class TestStoryServiceConsistencyAndGrounding:
             safe_evaluator=FakeSafeEvaluator(),
         )
 
-        result = await service.generate_for_gap(now=now)
+        result = await service.generate_for_gap(
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+            now=now,
+        )
 
         assert result.created == 1
         assert result.skipped_reason is None

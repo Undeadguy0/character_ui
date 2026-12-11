@@ -158,8 +158,8 @@
 
 ### Wave 6.1 — Legacy test migration (parallel)
 
-- [ ] T043 [P] [US4] Update legacy backend integration tests to new character/conversation contracts in `backend/tests/integration/test_chat_history.py`, `test_chat_persist_before_llm.py`, `test_chat_restart_recovery.py`, `test_chat_sse.py`, `test_chat_news_card.py`, `test_chat_news_style_prompt.py`
-- [ ] T044 [P] [US4] Update remaining legacy backend tests for new context in `backend/tests/integration/test_evaluator_failure.py`, `test_news_failure_safe.py`, `test_mood_updates_chat.py`, `test_mood_persistence.py`, `test_settings_api.py`, `test_migration_008.py` (only where contract changed)
+- [x] T043 [P] [US4] Update legacy backend integration tests to new character/conversation contracts in `backend/tests/integration/test_chat_history.py`, `test_chat_persist_before_llm.py`, `test_chat_restart_recovery.py`, `test_chat_sse.py`, `test_chat_news_card.py`, `test_chat_news_style_prompt.py`
+- [x] T044 [P] [US4] Update remaining legacy backend tests for new context in `backend/tests/integration/test_evaluator_failure.py`, `test_news_failure_safe.py`, `test_mood_updates_chat.py`, `test_mood_persistence.py`, `test_settings_api.py`, `test_migration_008.py` (only where contract changed)
 
 ### Wave 6.2 — Dead code cleanup (parallel, after confirming replacements)
 
@@ -168,7 +168,7 @@
 
 ### Wave 6.3 — Quality gates and smoke (sequential)
 
-- [ ] T047 [US4] Run backend gates from `backend/`: `uv run pytest`, `uv run ruff check .`, `uv run ruff format . --check`, `uv run mypy app`; fix regressions in touched files
+- [x] T047 [US4] Run backend gates from `backend/`: `uv run pytest`, `uv run ruff check .`, `uv run ruff format . --check`, `uv run mypy app`; fix regressions in touched files
 - [ ] T048 [US4] Run frontend gates from `frontend/`: `npm run test`, `npm run build`; fix regressions in touched files
 - [ ] T049 [US4] Perform manual smoke per `specs/009-finish-multi-character/quickstart.md` and record any deviations in `DECISIONS.md` only if a real ambiguity/decision occurred
 

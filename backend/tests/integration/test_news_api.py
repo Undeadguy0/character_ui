@@ -1,7 +1,6 @@
 """Integration: news source CRUD and news feed/refresh contract (US1 / T011, T026).
 
-Covers contract in specs/005-rss-news-style-adaptation/contracts/news-api.md,
-updated for character-scoped routes (Feature 008):
+Covers character-scoped news API contract (specs 009/008):
 - GET/POST/PATCH/DELETE /api/characters/{character_id}/news/sources
 - GET /api/characters/{character_id}/news
 - POST /api/characters/{character_id}/news/refresh
@@ -15,18 +14,12 @@ Refresh tests mock RSS HTTP fetch (no real network).
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Any
 
 import respx
-from app.models.character import CharacterProfile
 from httpx import AsyncClient, Response
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-CHARACTER_ID = "char-news-1"
-OTHER_CHARACTER_ID = "char-news-2"
-
-# Contract fields for NewsSource (news-api.md).
+# Contract fields for NewsSource (character-scoped news API).
 NEWS_SOURCE_REQUIRED_FIELDS = {
     "id",
     "character_id",
@@ -39,7 +32,7 @@ NEWS_SOURCE_REQUIRED_FIELDS = {
     "last_error",
 }
 
-# Contract fields for NewsItem (news-api.md).
+# Contract fields for NewsItem (character-scoped news API).
 NEWS_ITEM_REQUIRED_FIELDS = {
     "id",
     "source_id",
@@ -65,40 +58,33 @@ STORY_ONLY_FIELDS = {
 }
 
 
-async def _create_character(
-    session_factory: async_sessionmaker[AsyncSession],
-    *,
-    character_id: str = CHARACTER_ID,
-    name: str = "Мира",
-) -> str:
-    now = datetime.now(UTC)
-    async with session_factory() as session:
-        session.add(
-            CharacterProfile(
-                id=character_id,
-                name=name,
-                system_prompt="",
-                created_at=now,
-                updated_at=now,
-            )
-        )
-        await session.commit()
+async def _create_character(client: AsyncClient, *, name: str = "Мира") -> str:
+    """Create a character via API and return its id."""
+    response = await client.post(
+        "/api/characters",
+        json={"name": name, "system_prompt": ""},
+    )
+    assert response.status_code == 201, response.text
+    payload = response.json()
+    character = payload.get("character", payload)
+    character_id = character["id"]
+    assert isinstance(character_id, str) and character_id
     return character_id
 
 
-def _sources_url(character_id: str = CHARACTER_ID) -> str:
+def _sources_url(character_id: str) -> str:
     return f"/api/characters/{character_id}/news/sources"
 
 
-def _source_url(source_id: str, character_id: str = CHARACTER_ID) -> str:
+def _source_url(character_id: str, source_id: str) -> str:
     return f"/api/characters/{character_id}/news/sources/{source_id}"
 
 
-def _news_url(character_id: str = CHARACTER_ID) -> str:
+def _news_url(character_id: str) -> str:
     return f"/api/characters/{character_id}/news"
 
 
-def _refresh_url(character_id: str = CHARACTER_ID) -> str:
+def _refresh_url(character_id: str) -> str:
     return f"/api/characters/{character_id}/news/refresh"
 
 
@@ -165,7 +151,7 @@ def _assert_news_item_shape(item: dict[str, Any]) -> None:
 async def _create_source(
     client: AsyncClient,
     *,
-    character_id: str = CHARACTER_ID,
+    character_id: str,
     name: str = "Клопс",
     feed_url: str = "https://example.com/rss.xml",
     scope: str = "city",
@@ -189,12 +175,11 @@ async def _create_source(
 
 async def test_get_news_sources_returns_empty_list_initially(
     client: AsyncClient,
-    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """GET sources returns an empty items list when none configured."""
-    await _create_character(session_factory)
+    character_id = await _create_character(client)
 
-    response = await client.get(_sources_url())
+    response = await client.get(_sources_url(character_id))
 
     assert response.status_code == 200
     payload = response.json()
@@ -204,13 +189,13 @@ async def test_get_news_sources_returns_empty_list_initially(
 
 async def test_post_news_source_creates_source_and_get_lists_it(
     client: AsyncClient,
-    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """POST creates a source; GET lists it for the same character."""
-    await _create_character(session_factory)
+    character_id = await _create_character(client)
 
     created = await _create_source(
         client,
+        character_id=character_id,
         name="Клопс",
         feed_url="https://example.com/rss.xml",
         scope="city",
@@ -221,9 +206,9 @@ async def test_post_news_source_creates_source_and_get_lists_it(
     assert created["feed_url"] == "https://example.com/rss.xml"
     assert created["scope"] == "city"
     assert created["enabled"] is True
-    assert created["character_id"] == CHARACTER_ID
+    assert created["character_id"] == character_id
 
-    list_response = await client.get(_sources_url())
+    list_response = await client.get(_sources_url(character_id))
     assert list_response.status_code == 200
     payload = list_response.json()
     assert set(payload.keys()) == {"items"}
@@ -239,13 +224,12 @@ async def test_post_news_source_creates_source_and_get_lists_it(
 
 async def test_post_news_source_rejects_invalid_url_and_scope(
     client: AsyncClient,
-    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """POST source returns 422 for invalid URL or invalid scope."""
-    await _create_character(session_factory)
+    character_id = await _create_character(client)
 
     invalid_url_response = await client.post(
-        _sources_url(),
+        _sources_url(character_id),
         json={
             "name": "Bad URL",
             "feed_url": "not-a-url",
@@ -256,7 +240,7 @@ async def test_post_news_source_rejects_invalid_url_and_scope(
     assert invalid_url_response.status_code == 422
 
     missing_scheme_response = await client.post(
-        _sources_url(),
+        _sources_url(character_id),
         json={
             "name": "FTP source",
             "feed_url": "ftp://example.com/rss.xml",
@@ -267,7 +251,7 @@ async def test_post_news_source_rejects_invalid_url_and_scope(
     assert missing_scheme_response.status_code == 422
 
     invalid_scope_response = await client.post(
-        _sources_url(),
+        _sources_url(character_id),
         json={
             "name": "Bad scope",
             "feed_url": "https://example.com/rss.xml",
@@ -280,12 +264,12 @@ async def test_post_news_source_rejects_invalid_url_and_scope(
 
 async def test_patch_news_source_updates_fields(
     client: AsyncClient,
-    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """PATCH updates source fields and returns updated source."""
-    await _create_character(session_factory)
+    character_id = await _create_character(client)
     created = await _create_source(
         client,
+        character_id=character_id,
         name="Клопс",
         feed_url="https://example.com/rss.xml",
         scope="city",
@@ -293,7 +277,7 @@ async def test_patch_news_source_updates_fields(
     )
 
     patch_response = await client.patch(
-        _source_url(created["id"]),
+        _source_url(character_id, created["id"]),
         json={
             "name": "Калининград.Ru",
             "feed_url": "https://kaliningrad.example.com/feed.xml",
@@ -312,7 +296,7 @@ async def test_patch_news_source_updates_fields(
     assert updated["enabled"] is False
 
     # Persisted view matches update.
-    list_response = await client.get(_sources_url())
+    list_response = await client.get(_sources_url(character_id))
     assert list_response.status_code == 200
     items = list_response.json()["items"]
     assert len(items) == 1
@@ -322,13 +306,12 @@ async def test_patch_news_source_updates_fields(
 
 async def test_patch_news_source_unknown_returns_404(
     client: AsyncClient,
-    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """PATCH returns 404 for unknown source."""
-    await _create_character(session_factory)
+    character_id = await _create_character(client)
 
     response = await client.patch(
-        _source_url("nonexistent-source-id"),
+        _source_url(character_id, "nonexistent-source-id"),
         json={"name": "Nope"},
     )
 
@@ -337,31 +320,29 @@ async def test_patch_news_source_unknown_returns_404(
 
 async def test_delete_news_source_removes_it_and_unknown_returns_404(
     client: AsyncClient,
-    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """DELETE removes source; unknown id returns 404."""
-    await _create_character(session_factory)
-    created = await _create_source(client)
+    character_id = await _create_character(client)
+    created = await _create_source(client, character_id=character_id)
 
-    delete_response = await client.delete(_source_url(created["id"]))
+    delete_response = await client.delete(_source_url(character_id, created["id"]))
     assert delete_response.status_code == 204
 
-    list_response = await client.get(_sources_url())
+    list_response = await client.get(_sources_url(character_id))
     assert list_response.status_code == 200
     assert list_response.json()["items"] == []
 
-    missing_delete = await client.delete(_source_url(created["id"]))
+    missing_delete = await client.delete(_source_url(character_id, created["id"]))
     assert missing_delete.status_code == 404
 
 
 async def test_get_news_returns_empty_items_initially(
     client: AsyncClient,
-    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """GET /news returns an empty cached-news list initially."""
-    await _create_character(session_factory)
+    character_id = await _create_character(client)
 
-    response = await client.get(_news_url())
+    response = await client.get(_news_url(character_id))
 
     assert response.status_code == 200
     payload = response.json()
@@ -371,13 +352,13 @@ async def test_get_news_returns_empty_items_initially(
 
 async def test_refresh_fetches_rss_and_get_news_returns_cached_items(
     client: AsyncClient,
-    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """POST refresh fetches RSS (mocked) and GET /news returns items."""
-    await _create_character(session_factory)
+    character_id = await _create_character(client)
     feed_url = "https://example.com/rss.xml"
     created = await _create_source(
         client,
+        character_id=character_id,
         name="Клопс",
         feed_url=feed_url,
         scope="city",
@@ -401,7 +382,7 @@ async def test_refresh_fetches_rss_and_get_news_returns_cached_items(
             )
         )
 
-        refresh_response = await client.post(_refresh_url(), json={})
+        refresh_response = await client.post(_refresh_url(character_id), json={})
 
     assert refresh_response.status_code == 200
     refresh_payload = refresh_response.json()
@@ -425,7 +406,7 @@ async def test_refresh_fetches_rss_and_get_news_returns_cached_items(
     assert isinstance(source_status["last_fetched_at"], str)
     assert isinstance(source_status["last_success_at"], str)
 
-    news_response = await client.get(_news_url())
+    news_response = await client.get(_news_url(character_id))
     assert news_response.status_code == 200
     news_payload = news_response.json()
     assert set(news_payload.keys()) == {"items"}
@@ -447,14 +428,14 @@ async def test_refresh_fetches_rss_and_get_news_returns_cached_items(
 
 async def test_refresh_with_source_id_targets_only_that_source(
     client: AsyncClient,
-    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """POST refresh with source_id refreshes only the selected source."""
-    await _create_character(session_factory)
+    character_id = await _create_character(client)
     feed_url_a = "https://example.com/a.xml"
     feed_url_b = "https://example.com/b.xml"
     source_a = await _create_source(
         client,
+        character_id=character_id,
         name="Source A",
         feed_url=feed_url_a,
         scope="city",
@@ -462,6 +443,7 @@ async def test_refresh_with_source_id_targets_only_that_source(
     )
     await _create_source(
         client,
+        character_id=character_id,
         name="Source B",
         feed_url=feed_url_b,
         scope="country",
@@ -494,7 +476,7 @@ async def test_refresh_with_source_id_targets_only_that_source(
         )
 
         refresh_response = await client.post(
-            _refresh_url(),
+            _refresh_url(character_id),
             json={"source_id": source_a["id"]},
         )
 
@@ -508,12 +490,11 @@ async def test_refresh_with_source_id_targets_only_that_source(
 
 async def test_get_news_honors_limit_query_param(
     client: AsyncClient,
-    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """GET /news respects the limit query parameter."""
-    await _create_character(session_factory)
+    character_id = await _create_character(client)
     feed_url = "https://example.com/rss.xml"
-    await _create_source(client, feed_url=feed_url)
+    await _create_source(client, character_id=character_id, feed_url=feed_url)
 
     rss_body = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0">
@@ -547,10 +528,10 @@ async def test_get_news_honors_limit_query_param(
                 headers={"Content-Type": "application/rss+xml"},
             )
         )
-        refresh_response = await client.post(_refresh_url(), json={})
+        refresh_response = await client.post(_refresh_url(character_id), json={})
     assert refresh_response.status_code == 200
 
-    limited = await client.get(_news_url(), params={"limit": 1})
+    limited = await client.get(_news_url(character_id), params={"limit": 1})
     assert limited.status_code == 200
     payload = limited.json()
     assert set(payload.keys()) == {"items"}
@@ -560,24 +541,23 @@ async def test_get_news_honors_limit_query_param(
 
 async def test_news_sources_and_items_are_isolated_between_characters(
     client: AsyncClient,
-    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """Sources/items of character A are not visible under character B."""
-    await _create_character(session_factory, character_id="char-news-a", name="Алиса")
-    await _create_character(session_factory, character_id="char-news-b", name="Борис")
+    character_a_id = await _create_character(client, name="Алиса")
+    character_b_id = await _create_character(client, name="Борис")
 
     feed_url_a = "https://example.com/a.xml"
     feed_url_b = "https://example.com/b.xml"
     await _create_source(
         client,
-        character_id="char-news-a",
+        character_id=character_a_id,
         name="Source A",
         feed_url=feed_url_a,
         scope="city",
     )
     await _create_source(
         client,
-        character_id="char-news-b",
+        character_id=character_b_id,
         name="Source B",
         feed_url=feed_url_b,
         scope="country",
@@ -607,21 +587,21 @@ async def test_news_sources_and_items_are_isolated_between_characters(
             )
         )
         assert (
-            await client.post(_refresh_url("char-news-a"), json={})
+            await client.post(_refresh_url(character_a_id), json={})
         ).status_code == 200
         assert (
-            await client.post(_refresh_url("char-news-b"), json={})
+            await client.post(_refresh_url(character_b_id), json={})
         ).status_code == 200
 
-    sources_a = (await client.get(_sources_url("char-news-a"))).json()["items"]
-    sources_b = (await client.get(_sources_url("char-news-b"))).json()["items"]
-    news_a = (await client.get(_news_url("char-news-a"))).json()["items"]
-    news_b = (await client.get(_news_url("char-news-b"))).json()["items"]
+    sources_a = (await client.get(_sources_url(character_a_id))).json()["items"]
+    sources_b = (await client.get(_sources_url(character_b_id))).json()["items"]
+    news_a = (await client.get(_news_url(character_a_id))).json()["items"]
+    news_b = (await client.get(_news_url(character_b_id))).json()["items"]
 
     assert [s["name"] for s in sources_a] == ["Source A"]
     assert [s["name"] for s in sources_b] == ["Source B"]
-    assert all(s["character_id"] == "char-news-a" for s in sources_a)
-    assert all(s["character_id"] == "char-news-b" for s in sources_b)
+    assert all(s["character_id"] == character_a_id for s in sources_a)
+    assert all(s["character_id"] == character_b_id for s in sources_b)
 
     assert [item["title"] for item in news_a] == ["Новость Алисы"]
     assert [item["title"] for item in news_b] == ["Новость Бориса"]
