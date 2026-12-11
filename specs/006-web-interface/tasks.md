@@ -90,20 +90,20 @@ description: "Task list for Web Interface feature implementation"
 
 ### Wave 3.1 — Tests and store logic (parallel)
 
-- [ ] T020 [P] [US1] Add Vitest tests for chat timeline/retry/feedback rendering in `frontend/src/components/chat/ChatView.test.ts` (user/character/news_card rendering, typing indicator, error+Retry visible, no duplicate user message after retry, feedback selected state)
-- [ ] T021 [P] [US1] Extend chat store for timeline, SSE status, retry, and feedback state in `frontend/src/stores/chat.ts` (map API messages to timeline items, preserve partial-failure behavior, prevent duplicate user message on retry, store per-message feedback state)
+- [X] T020 [P] [US1] Add Vitest tests for chat timeline/retry/feedback rendering in `frontend/src/components/chat/ChatView.test.ts` (user/character/news_card rendering, typing indicator, error+Retry visible, no duplicate user message after retry, feedback selected state)
+- [X] T021 [P] [US1] Extend chat store for timeline, SSE status, retry, and feedback state in `frontend/src/stores/chat.ts` (map API messages to timeline items, preserve partial-failure behavior, prevent duplicate user message on retry, store per-message feedback state)
 
 ### Wave 3.2 — UI components (parallel, different files)
 
-- [ ] T022 [P] [US1] Implement chat timeline message rendering for user/character/news_card in `frontend/src/components/chat/MessageList.vue` and `frontend/src/components/chat/MessageBubble.vue` (distinct visual styles; Russian labels; accessible timestamps/status)
-- [ ] T023 [P] [US1] Implement real-news card component with original-source link in `frontend/src/components/chat/NewsCard.vue` (shows source name/title/summary, opens original URL, marked as real news not fiction)
-- [ ] T024 [P] [US1] Implement chat input and typing indicator states in `frontend/src/components/chat/ChatInput.vue` and `frontend/src/components/chat/TypingIndicator.vue` (disable empty send, show "печатает…" during pending/streaming, keep input usable after error)
+- [X] T022 [P] [US1] Implement chat timeline message rendering for user/character/news_card in `frontend/src/components/chat/MessageList.vue` and `frontend/src/components/chat/MessageBubble.vue` (distinct visual styles; Russian labels; accessible timestamps/status)
+- [X] T023 [P] [US1] Implement real-news card component with original-source link in `frontend/src/components/chat/NewsCard.vue` (shows source name/title/summary, opens original URL, marked as real news not fiction)
+- [X] T024 [P] [US1] Implement chat input and typing indicator states in `frontend/src/components/chat/ChatInput.vue` and `frontend/src/components/chat/TypingIndicator.vue` (disable empty send, show "печатает…" during pending/streaming, keep input usable after error)
 
 ### Wave 3.3 — Integration (sequential, same files)
 
-- [ ] T025 [US1] Integrate ChatView with store/SSE stream, retry action, and 👍/👎 feedback calls in `frontend/src/components/chat/ChatView.vue` and `frontend/src/api/chat.ts` (use existing `/api/chat/*` + `/api/style/feedback`; on retry reuse same message id; show clear Russian error with Retry)
-- [ ] T026 [US1] Add fiction-story timeline block rendering distinct from news cards in `frontend/src/components/chat/MessageList.vue` and `frontend/src/components/chat/NewsCard.vue` (visible "Вымысел" label/badge for story items; no real-source news styling for fiction)
-- [ ] T027 [US1] Wire responsive chat-first layout in `frontend/src/App.vue` and `frontend/src/styles/base.css` (desktop/mobile composition per `design/mockups/`, primary chat actions reachable on narrow screens)
+- [X] T025 [US1] Integrate ChatView with store/SSE stream, retry action, and 👍/👎 feedback calls in `frontend/src/components/chat/ChatView.vue` and `frontend/src/api/chat.ts` (use existing `/api/chat/*` + `/api/style/feedback`; on retry reuse same message id; show clear Russian error with Retry)
+- [X] T026 [US1] Add fiction-story timeline block rendering distinct from news cards in `frontend/src/components/chat/MessageList.vue` and `frontend/src/components/chat/NewsCard.vue` (visible "Вымысел" label/badge for story items; no real-source news styling for fiction)
+- [X] T027 [US1] Wire responsive chat-first layout in `frontend/src/App.vue` and `frontend/src/styles/base.css` (desktop/mobile composition per `design/mockups/`, primary chat actions reachable on narrow screens)
 
 **Checkpoint**: US1 is independently functional and demoable (MVP).
 

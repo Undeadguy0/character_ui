@@ -3,7 +3,11 @@ import { computed, ref } from 'vue'
 
 const props = withDefaults(
   defineProps<{
-    /** When true, send is disabled and submit is ignored. */
+    /**
+     * Блокирует ввод и отправку, пока идёт отправка или генерация ответа
+     * (pending/streaming). После ошибки флаг должен быть false, чтобы поле
+     * оставалось доступным для повтора.
+     */
     disabled?: boolean
     placeholder?: string
   }>(),
@@ -40,7 +44,7 @@ function onKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <form class="chat-input" @submit.prevent="submitDraft">
+  <form class="chat-input" aria-label="Отправка сообщения" @submit.prevent="submitDraft">
     <label class="chat-input__label" for="chat-input-field">Написать Мире</label>
     <textarea
       id="chat-input-field"
@@ -50,6 +54,8 @@ function onKeydown(event: KeyboardEvent): void {
       :placeholder="placeholder"
       :disabled="disabled"
       :aria-disabled="disabled"
+      aria-label="Сообщение для Миры"
+      enterkeyhint="send"
       autocomplete="off"
       @keydown="onKeydown"
     />
@@ -57,7 +63,9 @@ function onKeydown(event: KeyboardEvent): void {
       type="submit"
       class="chat-input__send"
       :disabled="!canSubmit"
-      aria-label="Отправить"
+      :aria-disabled="!canSubmit"
+      aria-label="Отправить сообщение"
+      title="Отправить"
     >
       <svg
         class="chat-input__send-icon"

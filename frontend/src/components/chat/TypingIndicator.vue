@@ -15,10 +15,11 @@ withDefaults(
     class="typing-indicator"
     role="status"
     aria-live="polite"
-    :aria-label="`${characterName} печатает`"
+    aria-atomic="true"
+    :aria-label="`${characterName} печатает…`"
   >
-    <span class="typing-indicator__pill" aria-hidden="true">
-      <span class="typing-indicator__dots">
+    <span class="typing-indicator__pill">
+      <span class="typing-indicator__dots" aria-hidden="true">
         <i /><i /><i />
       </span>
       <span class="typing-indicator__label">{{ characterName }} печатает…</span>

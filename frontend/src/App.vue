@@ -204,10 +204,13 @@ function selectMobileTab(id: string): void {
 <style scoped>
 .app-shell {
   min-height: 100vh;
+  min-height: 100dvh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   background: var(--color-background);
   color: var(--color-on-background);
+  overflow: hidden;
 }
 
 .app-header {
@@ -287,11 +290,14 @@ function selectMobileTab(id: string): void {
   gap: 0;
   width: min(100%, 1680px);
   margin: 0 auto;
+  overflow: hidden;
 }
 
 .chat-area {
   min-width: 0;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   padding: var(--space-lg);
   padding-right: calc(var(--space-lg) / 2);
 }
@@ -300,6 +306,9 @@ function selectMobileTab(id: string): void {
   min-width: 0;
   min-height: 0;
   height: 100%;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
   background: var(--color-surface);
   border: 1px solid var(--color-outline-variant);
   border-radius: var(--radius-lg);
@@ -315,6 +324,7 @@ function selectMobileTab(id: string): void {
   gap: var(--space-lg);
   padding: var(--space-lg);
   padding-left: calc(var(--space-lg) / 2);
+  overflow: auto;
 }
 
 .character-panel-slot,
@@ -412,40 +422,25 @@ function selectMobileTab(id: string): void {
   color: var(--color-on-surface-variant);
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1180px) {
   .app-main {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .chat-area {
-    padding: var(--space-md);
-    padding-bottom: 0;
-    min-height: 62vh;
-  }
-
-  .side-area {
-    padding: var(--space-md);
-  }
-
-  .chat-area__surface {
-    min-height: 62vh;
+    grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr);
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 980px) {
   .app-header {
     min-height: 64px;
     padding: 10px var(--space-lg);
   }
 
-  .app-header__tagline,
-  .app-header__meta {
-    display: none;
-  }
-
   .app-header__wordmark {
     font-size: 22px;
     line-height: 28px;
+  }
+
+  .app-header__meta {
+    display: none;
   }
 
   .mobile-nav {
@@ -456,49 +451,107 @@ function selectMobileTab(id: string): void {
     display: none;
   }
 
+  .mobile-nav :deep(.app-tabs__list) {
+    padding: 0 var(--space-sm);
+  }
+
   .app-main {
     display: flex;
     flex-direction: column;
     width: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .chat-area,
+  .side-area {
+    padding: var(--space-md);
   }
 
   .chat-area {
-    padding: var(--space-md);
-    min-height: calc(100dvh - 128px);
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    padding-bottom: calc(var(--space-sm) + env(safe-area-inset-bottom, 0px));
   }
 
   .chat-area__surface {
-    min-height: calc(100dvh - 160px);
+    flex: 1;
+    min-height: 0;
+    height: auto;
   }
 
   .side-area {
-    padding: var(--space-md);
+    flex: 1;
+    min-height: 0;
     gap: var(--space-md);
+    overflow: auto;
+    padding-bottom: calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
   }
 
   .chat-area--mobile-hidden,
   .side-area--mobile-hidden,
   .character-panel-slot--mobile-hidden,
   .tabs-area--mobile-hidden {
+    display: none !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .app-header {
+    min-height: 56px;
+    padding: 8px var(--space-md);
+    gap: var(--space-sm);
+  }
+
+  .app-header__mark {
+    width: 36px;
+    height: 36px;
+  }
+
+  .app-header__tagline {
     display: none;
+  }
+
+  .chat-area,
+  .side-area {
+    padding: var(--space-sm);
+  }
+
+  .chat-area {
+    padding-bottom: calc(var(--space-xs) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .chat-area__surface,
+  .character-panel-slot,
+  .tabs-area {
+    border-radius: var(--radius-md);
   }
 
   .panel-placeholder {
     padding: var(--space-lg);
   }
-
-  .panel-placeholder__title {
-    font-size: 22px;
-    line-height: 28px;
-  }
 }
 
-@media (min-width: 721px) {
-  .character-panel-slot--mobile-hidden,
-  .tabs-area--mobile-hidden,
-  .chat-area--mobile-hidden,
-  .side-area--mobile-hidden {
-    /* Desktop keeps both regions visible; mobile-only visibility classes are ignored. */
+@media (max-width: 420px) {
+  .app-header__wordmark {
+    font-size: 20px;
+    line-height: 26px;
+  }
+
+  .chat-area,
+  .side-area {
+    padding: 6px;
+  }
+
+  .chat-area {
+    padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .chat-area__surface,
+  .character-panel-slot,
+  .tabs-area {
+    border-radius: var(--radius-sm);
   }
 }
 </style>
