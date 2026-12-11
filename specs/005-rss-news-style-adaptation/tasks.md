@@ -111,10 +111,10 @@
 
 **Purpose**: Cross-story hardening, docs, and final validation.
 
-- [ ] T029 [P] Update feature-facing docs/comments in `specs/005-rss-news-style-adaptation/quickstart.md` and `README.md` only if implementation details/commands changed during delivery (keep Russian user-facing text guidance)
-- [ ] T030 Run focused tests for feature files (`backend/tests/unit/test_news_service.py`, `backend/tests/unit/test_style_service.py`, `backend/tests/unit/test_prompt_builder.py`, `backend/tests/integration/test_news_api.py`, `backend/tests/integration/test_news_failure_safe.py`, `backend/tests/integration/test_style_api.py`, `backend/tests/integration/test_chat_news_style_prompt.py`)
-- [ ] T031 Run full quality gates from `backend/`: `uv run pytest`, `uv run ruff check .`, `uv run ruff format . --check`, `uv run mypy app`; fix regressions without breaking ТЗ §11 scenario
-- [ ] T032 Manual smoke validation per `specs/005-rss-news-style-adaptation/quickstart.md` (RSS refresh/failure safety, style feedback/request/reset persistence) and record any material decision/conflict in `DECISIONS.md`
+- [X] T029 [P] Update feature-facing docs/comments in `specs/005-rss-news-style-adaptation/quickstart.md` and `README.md` only if implementation details/commands changed during delivery (keep Russian user-facing text guidance)
+- [X] T030 Run focused tests for feature files (`backend/tests/unit/test_news_service.py`, `backend/tests/unit/test_style_service.py`, `backend/tests/unit/test_prompt_builder.py`, `backend/tests/integration/test_news_api.py`, `backend/tests/integration/test_news_failure_safe.py`, `backend/tests/integration/test_style_api.py`, `backend/tests/integration/test_chat_news_style_prompt.py`)
+- [X] T031 Run full quality gates from `backend/`: `uv run pytest`, `uv run ruff check .`, `uv run ruff format . --check`, `uv run mypy app`; fix regressions without breaking ТЗ §11 scenario
+- [X] T032 Manual smoke validation per `specs/005-rss-news-style-adaptation/quickstart.md` (RSS refresh/failure safety, style feedback/request/reset persistence) and record any material decision/conflict in `DECISIONS.md`
 
 ---
 
