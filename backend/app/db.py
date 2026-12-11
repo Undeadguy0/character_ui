@@ -52,6 +52,9 @@ async_session_factory: async_sessionmaker[AsyncSession] = async_sessionmaker(
 
 async def init_db() -> None:
     """Create all tables registered on Base.metadata."""
+    # Import models so all ORM tables are registered on Base.metadata.
+    import app.models  # noqa: F401
+
     ensure_sqlite_parent_dir(get_settings().database_url)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

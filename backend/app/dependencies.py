@@ -14,11 +14,15 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 if TYPE_CHECKING:
+    from app.services.news_service import NewsService  # type: ignore[import-not-found]
     from app.services.story_service import StoryService  # type: ignore[import-not-found]
+    from app.services.style_service import StyleService  # type: ignore[import-not-found]
 else:
-    # Runtime placeholder so module-level Annotated aliases remain evaluable
-    # before app.services.story_service is implemented (T006).
+    # Runtime placeholders so module-level Annotated aliases remain evaluable
+    # before the service modules define these classes.
+    NewsService = object  # type: ignore[assignment,misc]
     StoryService = object  # type: ignore[assignment,misc]
+    StyleService = object  # type: ignore[assignment,misc]
 
 from app.config import Settings, get_settings
 from app.db import async_session_factory
@@ -45,18 +49,22 @@ __all__ = [
     "LLMClientDep",
     "MemoryServiceDep",
     "MoodServiceDep",
+    "NewsServiceDep",
     "SafeEvaluatorDep",
     "SettingsDep",
     "StoryServiceDep",
+    "StyleServiceDep",
     "get_apply_evaluation",
     "get_chat_service",
     "get_db",
     "get_llm_client",
     "get_memory_service",
     "get_mood_service",
+    "get_news_service",
     "get_safe_evaluator",
     "get_settings",
     "get_story_service",
+    "get_style_service",
 ]
 
 
@@ -108,6 +116,32 @@ def get_memory_service() -> MemoryService:
     return MemoryService()
 
 
+def get_news_service(
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> NewsService:
+    """Build a news service bound to the request DB session.
+
+    The NewsService import is local to avoid import-time failure while the
+    news_service module does not yet define the class.
+    """
+    from app.services.news_service import NewsService  # type: ignore[import-not-found]
+
+    return NewsService(session=session)
+
+
+def get_style_service(
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> StyleService:
+    """Build a style service bound to the request DB session.
+
+    The StyleService import is local to avoid import-time failure while the
+    style_service module does not yet define the class.
+    """
+    from app.services.style_service import StyleService  # type: ignore[import-not-found]
+
+    return StyleService(session=session)
+
+
 def get_story_service(
     session: Annotated[AsyncSession, Depends(get_db)],
     llm_client: Annotated[LLMClient, Depends(get_llm_client)],
@@ -141,5 +175,7 @@ ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
 SafeEvaluatorDep = Annotated[SafeEmotionEvaluator, Depends(get_safe_evaluator)]
 MoodServiceDep = Annotated[MoodService, Depends(get_mood_service)]
 MemoryServiceDep = Annotated[MemoryService, Depends(get_memory_service)]
+NewsServiceDep = Annotated[NewsService, Depends(get_news_service)]
 StoryServiceDep = Annotated[StoryService, Depends(get_story_service)]
+StyleServiceDep = Annotated[StyleService, Depends(get_style_service)]
 ApplyEvaluationDep = Annotated[ApplyEvaluationFn, Depends(get_apply_evaluation)]
