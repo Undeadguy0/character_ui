@@ -6,8 +6,10 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    ports:
-      - "8000:8000"
+      network: host
+    # Host networking: this environment's Docker bridge/proxy does not forward
+    # published ports to the host, so the backend binds the host port directly.
+    network_mode: host
     env_file:
       - .env
     environment:
@@ -21,11 +23,11 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      network: host
       args:
         # Browser calls the host-mapped backend port.
         VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
-    ports:
-      - "80:80"
+    network_mode: host
     depends_on:
       - backend
     restart: unless-stopped
