@@ -1,8 +1,8 @@
-"""Integration: mood HTTP API — current state and journal (US3 / T042).
+"""Integration: mood HTTP API — current state and journal (US3 / T042, T026).
 
-GET /api/mood should already pass (US2 / T038–T040).
-GET /api/mood/journal is TDD until T044 (newest-first, limit 1..200 default 50,
-invalid limit → 400).
+GET /api/characters/{character_id}/mood returns the character mood.
+GET /api/characters/{character_id}/mood/journal returns newest-first journal
+entries (limit 1..200, default 50; invalid limit -> 400).
 
 Uses the shared ASGI ``client`` fixture from conftest.
 """
@@ -11,9 +11,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from app.models.character import DEFAULT_CHARACTER_ID
+from app.models.character import CharacterProfile
 from app.models.emotion_log import EmotionAxis, EmotionLog, EmotionSourceType
-from app.services.character_bootstrap import ensure_default_character
+from app.models.mood import MoodState
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -43,15 +43,47 @@ def _parse_created_at(value: str) -> datetime:
     return _aware(datetime.fromisoformat(value.replace("Z", "+00:00")))
 
 
+async def _create_character(
+    session: AsyncSession,
+    *,
+    character_id: str,
+    name: str,
+) -> CharacterProfile:
+    now = datetime.now(UTC)
+    profile = CharacterProfile(
+        id=character_id,
+        name=name,
+        system_prompt="",
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(profile)
+    session.add(
+        MoodState(
+            character_id=character_id,
+            joy=0.5,
+            anger=0.2,
+            sadness=0.2,
+            fear=0.2,
+            interest=0.5,
+            trust=0.5,
+            updated_at=now,
+        )
+    )
+    await session.commit()
+    return profile
+
+
 async def _seed_journal_entries(
     session: AsyncSession,
     *,
+    character_id: str,
     count: int,
     base_time: datetime | None = None,
 ) -> list[EmotionLog]:
     """Insert ``count`` journal rows with strictly increasing ``created_at``.
 
-    Returns rows in insertion order (oldest → newest). Newest-first API order
+    Returns rows in insertion order (oldest -> newest). Newest-first API order
     is the reverse of this list.
     """
     start = (
@@ -64,7 +96,7 @@ async def _seed_journal_entries(
     for index in range(count):
         created_at = start + timedelta(seconds=index)
         row = EmotionLog(
-            character_id=DEFAULT_CHARACTER_ID,
+            character_id=character_id,
             message_id=None,
             source_type=EmotionSourceType.USER_MESSAGE,
             axis=axes[index % len(axes)],
@@ -86,17 +118,17 @@ async def test_get_mood_returns_six_bounded_values(
     client: AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    """GET /api/mood returns character mood with six axes each in [0, 1]."""
+    """GET /api/characters/{id}/mood returns character mood with six axes in [0,1]."""
     async with session_factory() as session:
-        await ensure_default_character(session)
+        await _create_character(session, character_id="char-mood-1", name="Мира")
 
-    response = await client.get("/api/mood")
+    response = await client.get("/api/characters/char-mood-1/mood")
     assert response.status_code == 200
     payload = response.json()
 
     assert "mood" in payload
     mood = payload["mood"]
-    assert mood["character_id"] == DEFAULT_CHARACTER_ID
+    assert mood["character_id"] == "char-mood-1"
     assert "updated_at" in mood
     assert mood["updated_at"]
 
@@ -112,12 +144,14 @@ async def test_get_mood_journal_newest_first_and_required_fields(
     client: AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    """GET /api/mood/journal returns entries newest-first with contract fields."""
+    """Journal returns entries newest-first with contract fields for character."""
     async with session_factory() as session:
-        await ensure_default_character(session)
-        seeded = await _seed_journal_entries(session, count=3)
+        await _create_character(session, character_id="char-mood-2", name="Мира")
+        seeded = await _seed_journal_entries(
+            session, character_id="char-mood-2", count=3
+        )
 
-    response = await client.get("/api/mood/journal")
+    response = await client.get("/api/characters/char-mood-2/mood/journal")
     assert response.status_code == 200
     payload = response.json()
     assert "items" in payload
@@ -127,7 +161,7 @@ async def test_get_mood_journal_newest_first_and_required_fields(
     for entry in items:
         for field in JOURNAL_ENTRY_REQUIRED:
             assert field in entry, f"missing field {field}"
-        assert entry["character_id"] == DEFAULT_CHARACTER_ID
+        assert entry["character_id"] == "char-mood-2"
         assert entry["axis"] in MOOD_AXES
         assert entry["source_type"] == EmotionSourceType.USER_MESSAGE.value
         assert 0.0 <= float(entry["confidence"]) <= 1.0
@@ -146,22 +180,28 @@ async def test_get_mood_journal_honours_limit_default_and_bounds(
 ) -> None:
     """Journal ``limit`` defaults to 50, accepts 1..200, and truncates results."""
     async with session_factory() as session:
-        await ensure_default_character(session)
-        seeded = await _seed_journal_entries(session, count=55)
+        await _create_character(session, character_id="char-mood-3", name="Мира")
+        seeded = await _seed_journal_entries(
+            session, character_id="char-mood-3", count=55
+        )
 
-    default_response = await client.get("/api/mood/journal")
+    default_response = await client.get("/api/characters/char-mood-3/mood/journal")
     assert default_response.status_code == 200
     default_items = default_response.json()["items"]
     assert len(default_items) == 50
     assert default_items[0]["id"] == seeded[-1].id
 
-    limited = await client.get("/api/mood/journal", params={"limit": 1})
+    limited = await client.get(
+        "/api/characters/char-mood-3/mood/journal", params={"limit": 1}
+    )
     assert limited.status_code == 200
     limited_items = limited.json()["items"]
     assert len(limited_items) == 1
     assert limited_items[0]["id"] == seeded[-1].id
 
-    capped = await client.get("/api/mood/journal", params={"limit": 200})
+    capped = await client.get(
+        "/api/characters/char-mood-3/mood/journal", params={"limit": 200}
+    )
     assert capped.status_code == 200
     capped_items = capped.json()["items"]
     assert len(capped_items) == 55
@@ -175,10 +215,48 @@ async def test_get_mood_journal_rejects_invalid_limit(
 ) -> None:
     """Invalid ``limit`` query values are rejected with HTTP 400."""
     async with session_factory() as session:
-        await ensure_default_character(session)
+        await _create_character(session, character_id="char-mood-4", name="Мира")
 
     for bad_limit in (0, -1, 201):
-        response = await client.get("/api/mood/journal", params={"limit": bad_limit})
-        assert response.status_code == 400, (
-            f"limit={bad_limit} → {response.status_code}"
+        response = await client.get(
+            "/api/characters/char-mood-4/mood/journal",
+            params={"limit": bad_limit},
         )
+        assert response.status_code == 400, (
+            f"limit={bad_limit} -> {response.status_code}"
+        )
+
+
+async def test_mood_journal_is_isolated_between_characters(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Journal entries of character A are not returned by character B endpoint."""
+    async with session_factory() as session:
+        await _create_character(session, character_id="char-mood-a", name="Алиса")
+        await _create_character(session, character_id="char-mood-b", name="Борис")
+        await _seed_journal_entries(
+            session,
+            character_id="char-mood-a",
+            count=2,
+            base_time=datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC),
+        )
+        await _seed_journal_entries(
+            session,
+            character_id="char-mood-b",
+            count=1,
+            base_time=datetime(2026, 6, 2, 12, 0, 0, tzinfo=UTC),
+        )
+
+    resp_a = await client.get("/api/characters/char-mood-a/mood/journal")
+    resp_b = await client.get("/api/characters/char-mood-b/mood/journal")
+    assert resp_a.status_code == 200
+    assert resp_b.status_code == 200
+
+    ids_a = {item["id"] for item in resp_a.json()["items"]}
+    ids_b = {item["id"] for item in resp_b.json()["items"]}
+    assert len(ids_a) == 2
+    assert len(ids_b) == 1
+    assert ids_a.isdisjoint(ids_b)
+    assert all(item["character_id"] == "char-mood-a" for item in resp_a.json()["items"])
+    assert all(item["character_id"] == "char-mood-b" for item in resp_b.json()["items"])

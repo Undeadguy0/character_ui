@@ -1,10 +1,11 @@
-"""Integration tests for character memory flow (feature 003).
+"""Integration tests for character memory flow (feature 003/008).
 
 Covers:
 - T012 (US1): extract-store-use flow and bounded prompt context.
-- T020 (US2): extraction/summarization failure safety (to be added).
-- T021 (US2): reply-path latency isolation regression hooks (to be added if needed).
-- T025/T026 (US3): memory list/delete API and prompt exclusion (to be added).
+- T020 (US2): extraction/summarization failure safety.
+- T025/T026 (US3/008): memory list/delete API by character context,
+  prompt exclusion after delete, character-scope visibility across chats
+  of the same character, and isolation across characters.
 """
 
 from __future__ import annotations
@@ -37,8 +38,7 @@ async def _bootstrap_conversation_for_default_character(
     """Create a conversation for the legacy default character.
 
     Returns (character_id, conversation_id). Uses DEFAULT_CHARACTER_ID so tests
-    that still exercise contextless /api/memory endpoints (Phase 5 not moved)
-    observe the same character data.
+    that exercise migrated default data can keep a stable character context.
     """
     from app.services.character_bootstrap import ensure_default_character
 
@@ -51,6 +51,42 @@ async def _bootstrap_conversation_for_default_character(
     )
     assert conv_resp.status_code == 201
     return DEFAULT_CHARACTER_ID, conv_resp.json()["conversation"]["id"]
+
+
+async def _create_character_with_conversation(
+    client: AsyncClient,
+    *,
+    name: str,
+    title: str = "Чат",
+) -> tuple[str, str]:
+    """Create a character and one conversation, returning their IDs."""
+    char_resp = await client.post(
+        "/api/characters",
+        json={"name": name},
+    )
+    assert char_resp.status_code == 201
+    character_id = str(char_resp.json()["character"]["id"])
+
+    conv_resp = await client.post(
+        f"/api/characters/{character_id}/conversations",
+        json={"title": title},
+    )
+    assert conv_resp.status_code == 201
+    conversation_id = str(conv_resp.json()["conversation"]["id"])
+    return character_id, conversation_id
+
+
+def _memory_facts_url(character_id: str, *, limit: int | None = None) -> str:
+    """Build the character-scoped memory facts collection URL."""
+    url = f"/api/characters/{character_id}/memory/facts"
+    if limit is not None:
+        return f"{url}?limit={limit}"
+    return url
+
+
+def _memory_fact_url(character_id: str, fact_id: str) -> str:
+    """Build the character-scoped memory fact item URL."""
+    return f"/api/characters/{character_id}/memory/facts/{fact_id}"
 
 
 def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
@@ -196,25 +232,33 @@ async def _seed_old_history_messages(
 
 async def _list_active_memory_facts(
     session_factory: async_sessionmaker[AsyncSession],
+    *,
+    character_id: str | None = None,
 ) -> list[MemoryFact]:
     """Load active memory facts from DB (test assertion helper)."""
     async with session_factory() as session:
-        result = await session.scalars(
+        stmt = (
             select(MemoryFact)
             .where(MemoryFact.is_active.is_(True))
             .order_by(MemoryFact.created_at.asc())
         )
+        if character_id is not None:
+            stmt = stmt.where(MemoryFact.character_id == character_id)
+        result = await session.scalars(stmt)
         return list(result.all())
 
 
 async def _list_conversation_summaries(
     session_factory: async_sessionmaker[AsyncSession],
+    *,
+    character_id: str | None = None,
 ) -> list[ConversationSummary]:
     """Load conversation summaries from DB (test assertion helper)."""
     async with session_factory() as session:
-        result = await session.scalars(
-            select(ConversationSummary).order_by(ConversationSummary.created_at.asc())
-        )
+        stmt = select(ConversationSummary).order_by(ConversationSummary.created_at.asc())
+        if character_id is not None:
+            stmt = stmt.where(ConversationSummary.character_id == character_id)
+        result = await session.scalars(stmt)
         return list(result.all())
 
 
@@ -294,7 +338,7 @@ async def test_extract_store_use_flow_includes_relevant_fact_not_full_history(
     await wait_for_background_tasks(timeout=2.0)
 
     # 3) Fact is stored in DB (does not depend on memory API / T028).
-    facts = await _list_active_memory_facts(session_factory)
+    facts = await _list_active_memory_facts(session_factory, character_id=character_id)
     assert facts, "Expected at least one extracted memory fact to be stored"
     assert any(
         fact.character_id == character_id
@@ -304,7 +348,9 @@ async def test_extract_store_use_flow_includes_relevant_fact_not_full_history(
         for fact in facts
     ), [f"{f.subject_type}:{f.subject_name}:{f.content}" for f in facts]
 
-    summaries = await _list_conversation_summaries(session_factory)
+    summaries = await _list_conversation_summaries(
+        session_factory, character_id=character_id
+    )
     # Summary storage is part of US1 flow; allow empty if implementation stores
     # summary differently, but prefer a real summary row when present.
     if summaries:
@@ -457,6 +503,7 @@ async def _seed_memory_fact(
     session_factory: async_sessionmaker[AsyncSession],
     *,
     fact_id: str,
+    character_id: str = DEFAULT_CHARACTER_ID,
     subject_type: MemorySubjectType = MemorySubjectType.USER,
     subject_name: str = "Алексей",
     fact_key: str = "favorite_color",
@@ -473,7 +520,7 @@ async def _seed_memory_fact(
     now = datetime.now(UTC)
     fact = MemoryFact(
         id=fact_id,
-        character_id=DEFAULT_CHARACTER_ID,
+        character_id=character_id,
         subject_type=subject_type,
         subject_name=subject_name,
         fact_key=fact_key,
@@ -496,13 +543,18 @@ async def test_memory_api_list_and_delete_returns_contract_items_and_404(
     client: AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    """T025/US3: GET /api/memory lists active facts; DELETE handles 204/404."""
+    """T025/US3: character-scoped memory list/delete contract (204/404)."""
+    character_id, _conversation_id = await _bootstrap_conversation_for_default_character(
+        client,
+        session_factory,
+    )
     older = datetime.now(UTC) - timedelta(minutes=5)
     newer = datetime.now(UTC)
 
     await _seed_memory_fact(
         session_factory,
         fact_id="fact-t025-older",
+        character_id=character_id,
         subject_name="Алексей",
         fact_key="city",
         content="Пользователь живёт в Калининграде",
@@ -515,6 +567,7 @@ async def test_memory_api_list_and_delete_returns_contract_items_and_404(
     await _seed_memory_fact(
         session_factory,
         fact_id="fact-t025-newer",
+        character_id=character_id,
         subject_name="Мира",
         fact_key="hobby",
         content="Мира любит ночные прогулки у моря",
@@ -526,7 +579,7 @@ async def test_memory_api_list_and_delete_returns_contract_items_and_404(
         last_seen_at=newer,
     )
 
-    list_response = await client.get("/api/memory?limit=50")
+    list_response = await client.get(_memory_facts_url(character_id, limit=50))
     assert list_response.status_code == 200
     payload = list_response.json()
     assert set(payload.keys()) == {"items"}
@@ -555,16 +608,20 @@ async def test_memory_api_list_and_delete_returns_contract_items_and_404(
     assert older_item["content"] == "Пользователь живёт в Калининграде"
     assert older_item["source_message_id"] == "msg-t025-1"
 
-    delete_response = await client.delete("/api/memory/fact-t025-newer")
+    delete_response = await client.delete(
+        _memory_fact_url(character_id, "fact-t025-newer")
+    )
     assert delete_response.status_code == 204
     assert delete_response.content == b""
 
-    after_delete_response = await client.get("/api/memory")
+    after_delete_response = await client.get(_memory_facts_url(character_id))
     assert after_delete_response.status_code == 200
     remaining_ids = [item["id"] for item in after_delete_response.json()["items"]]
     assert remaining_ids == ["fact-t025-older"]
 
-    missing_delete_response = await client.delete("/api/memory/does-not-exist")
+    missing_delete_response = await client.delete(
+        _memory_fact_url(character_id, "does-not-exist")
+    )
     assert missing_delete_response.status_code == 404
     missing_payload = missing_delete_response.json()
     assert missing_payload["error"]["code"] == "memory_fact_not_found"
@@ -578,7 +635,7 @@ async def test_deleted_memory_fact_is_excluded_from_subsequent_prompt_context(
 ) -> None:
     """T026/US3: deleted fact must not appear in prompt context after deletion."""
     (
-        _character_id,
+        character_id,
         conversation_id,
     ) = await _bootstrap_conversation_for_default_character(
         client,
@@ -597,6 +654,7 @@ async def test_deleted_memory_fact_is_excluded_from_subsequent_prompt_context(
     await _seed_memory_fact(
         session_factory,
         fact_id="fact-t026-delete-me",
+        character_id=character_id,
         subject_name="Алексей",
         fact_key="favorite_drink",
         content=f"Пользователь {marker}",
@@ -615,10 +673,12 @@ async def test_deleted_memory_fact_is_excluded_from_subsequent_prompt_context(
     first_prompt_text = _all_prompt_text([fake_llm.calls[-1]])
     assert marker in first_prompt_text
 
-    delete_response = await client.delete("/api/memory/fact-t026-delete-me")
+    delete_response = await client.delete(
+        _memory_fact_url(character_id, "fact-t026-delete-me")
+    )
     assert delete_response.status_code == 204
 
-    list_after_delete = await client.get("/api/memory")
+    list_after_delete = await client.get(_memory_facts_url(character_id))
     assert list_after_delete.status_code == 200
     remaining_ids = [item["id"] for item in list_after_delete.json()["items"]]
     assert "fact-t026-delete-me" not in remaining_ids
@@ -634,3 +694,152 @@ async def test_deleted_memory_fact_is_excluded_from_subsequent_prompt_context(
     assert len(fake_llm.calls) >= 2
     second_prompt_text = _all_prompt_text([fake_llm.calls[-1]])
     assert marker not in second_prompt_text
+
+
+async def test_memory_visible_across_chats_of_same_character(
+    client: AsyncClient,
+    fake_llm: FakeLLMClient,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """T025/US3: memory is character-scope and visible across chats of same character."""
+    character_id, conversation_a_id = await _create_character_with_conversation(
+        client,
+        name="Алиса",
+        title="Чат А",
+    )
+    conv_b_resp = await client.post(
+        f"/api/characters/{character_id}/conversations",
+        json={"title": "Чат Б"},
+    )
+    assert conv_b_resp.status_code == 201
+    conversation_b_id = str(conv_b_resp.json()["conversation"]["id"])
+    assert conversation_b_id != conversation_a_id
+
+    marker = "ЛЮБИТ_МОРОЖЕНОЕ_T025_SAME_CHAR"
+    await _seed_memory_fact(
+        session_factory,
+        fact_id="fact-t025-same-char",
+        character_id=character_id,
+        subject_name="Пользователь",
+        fact_key="favorite_food",
+        content=f"Пользователь {marker}",
+        importance=0.95,
+    )
+
+    # Character-scoped API sees the fact regardless of which chat is used.
+    list_response = await client.get(_memory_facts_url(character_id))
+    assert list_response.status_code == 200
+    items = list_response.json()["items"]
+    assert [item["id"] for item in items] == ["fact-t025-same-char"]
+
+    # Prevent background extraction from polluting this prompt assertion.
+    _install_generate_chat(
+        fake_llm,
+        extraction_payload=make_fact_extraction_payload(facts=[]),
+        summary_payload=make_conversation_summary_payload(summary_text="Сводка."),
+    )
+    fake_llm.chunks = ["Помню, что ты любишь мороженое."]
+
+    await _send_message_and_complete_reply(
+        client,
+        conversation_id=conversation_b_id,
+        content="Что ты помнишь о моей еде?",
+    )
+    await wait_for_background_tasks(timeout=2.0)
+
+    assert fake_llm.calls, "Expected LLM stream_chat call for reply in chat B"
+    prompt_text = _all_prompt_text([fake_llm.calls[-1]])
+    assert marker in prompt_text
+    assert "Память персонажа" in prompt_text
+
+
+async def test_memory_isolated_across_characters_and_delete_scoped_to_character(
+    client: AsyncClient,
+    fake_llm: FakeLLMClient,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """T025/US3: memory is isolated across characters; delete is character-scoped."""
+    char_a_id, conv_a_id = await _create_character_with_conversation(
+        client,
+        name="Персонаж А",
+        title="Чат А",
+    )
+    char_b_id, conv_b_id = await _create_character_with_conversation(
+        client,
+        name="Персонаж Б",
+        title="Чат Б",
+    )
+    assert char_a_id != char_b_id
+
+    marker_a = "СЕКРЕТ_ПЕРСОНАЖА_А_T025"
+    marker_b = "СЕКРЕТ_ПЕРСОНАЖА_Б_T025"
+    await _seed_memory_fact(
+        session_factory,
+        fact_id="fact-t025-char-a",
+        character_id=char_a_id,
+        subject_name="Пользователь",
+        fact_key="secret_a",
+        content=f"У персонажа А запомнено: {marker_a}",
+        importance=0.9,
+    )
+    await _seed_memory_fact(
+        session_factory,
+        fact_id="fact-t025-char-b",
+        character_id=char_b_id,
+        subject_name="Пользователь",
+        fact_key="secret_b",
+        content=f"У персонажа Б запомнено: {marker_b}",
+        importance=0.9,
+    )
+
+    list_a = await client.get(_memory_facts_url(char_a_id))
+    list_b = await client.get(_memory_facts_url(char_b_id))
+    assert list_a.status_code == 200
+    assert list_b.status_code == 200
+    ids_a = [item["id"] for item in list_a.json()["items"]]
+    ids_b = [item["id"] for item in list_b.json()["items"]]
+    assert ids_a == ["fact-t025-char-a"]
+    assert ids_b == ["fact-t025-char-b"]
+
+    # Wrong-character delete must not remove another character's fact.
+    wrong_delete = await client.delete(_memory_fact_url(char_b_id, "fact-t025-char-a"))
+    assert wrong_delete.status_code == 404
+    wrong_payload = wrong_delete.json()
+    assert wrong_payload["error"]["code"] == "memory_fact_not_found"
+
+    list_a_after_wrong_delete = await client.get(_memory_facts_url(char_a_id))
+    assert list_a_after_wrong_delete.status_code == 200
+    assert [item["id"] for item in list_a_after_wrong_delete.json()["items"]] == [
+        "fact-t025-char-a"
+    ]
+
+    # Prompt for character B must not leak character A memory.
+    _install_generate_chat(
+        fake_llm,
+        extraction_payload=make_fact_extraction_payload(facts=[]),
+        summary_payload=make_conversation_summary_payload(summary_text="Сводка Б."),
+    )
+    fake_llm.chunks = ["Отвечаю только из контекста персонажа Б."]
+    await _send_message_and_complete_reply(
+        client,
+        conversation_id=conv_b_id,
+        content="Что ты помнишь?",
+    )
+    await wait_for_background_tasks(timeout=2.0)
+
+    assert fake_llm.calls, "Expected LLM stream_chat call for character B"
+    prompt_b = _all_prompt_text([fake_llm.calls[-1]])
+    assert marker_b in prompt_b
+    assert marker_a not in prompt_b
+
+    # Delete by owning character works.
+    delete_a = await client.delete(_memory_fact_url(char_a_id, "fact-t025-char-a"))
+    assert delete_a.status_code == 204
+    list_a_after_delete = await client.get(_memory_facts_url(char_a_id))
+    assert list_a_after_delete.status_code == 200
+    assert list_a_after_delete.json()["items"] == []
+
+    # Character B data remains intact.
+    list_b_after = await client.get(_memory_facts_url(char_b_id))
+    assert list_b_after.status_code == 200
+    assert [item["id"] for item in list_b_after.json()["items"]] == ["fact-t025-char-b"]

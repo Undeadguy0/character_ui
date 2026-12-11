@@ -129,6 +129,20 @@ async def _create_character_and_conversation(
     return {"character_id": character_id, "conversation_id": conversation["id"]}
 
 
+async def _create_character_only(client: AsyncClient, *, name: str = "Мира") -> str:
+    """Create a character and return its id."""
+    create_character = await client.post(
+        "/api/characters",
+        json={"name": name, "system_prompt": ""},
+    )
+    assert create_character.status_code == 201
+    return create_character.json()["character"]["id"]
+
+
+def _style_url(character_id: str, suffix: str = "") -> str:
+    return f"/api/characters/{character_id}/style{suffix}"
+
+
 async def _create_character_message(
     client: AsyncClient,
     *,
@@ -168,6 +182,7 @@ async def _create_character_message(
     assert completed["message_id"] == user_message_id
 
     return {
+        "character_id": ids["character_id"],
         "conversation_id": conversation_id,
         "user_message_id": user_message_id,
         "character_message_id": reply_message_id,
@@ -227,8 +242,9 @@ def _assert_history_event_shape(event: dict[str, Any]) -> None:
 async def test_get_style_returns_profile_with_corridor_fields(
     client: AsyncClient,
 ) -> None:
-    """GET /api/style returns current style profile with corridor metadata."""
-    response = await client.get("/api/style")
+    """GET /api/characters/{id}/style returns current style profile with corridor metadata."""
+    character_id = await _create_character_only(client)
+    response = await client.get(_style_url(character_id))
 
     assert response.status_code == 200
     payload = response.json()
@@ -239,17 +255,18 @@ async def test_post_style_feedback_up_applies_change_and_records_history(
     client: AsyncClient,
     fake_llm: FakeLLMClient,
 ) -> None:
-    """POST /api/style/feedback accepts thumbs up for a real character message."""
+    """POST /api/characters/{id}/style/feedback accepts thumbs up for a real character message."""
     ids = await _create_character_message(client, fake_llm=fake_llm)
+    character_id = ids["character_id"]
     character_message_id = ids["character_message_id"]
 
-    before = await client.get("/api/style")
+    before = await client.get(_style_url(character_id))
     assert before.status_code == 200
     before_profile = before.json()
     _assert_style_profile_shape(before_profile)
 
     response = await client.post(
-        "/api/style/feedback",
+        _style_url(character_id, "/feedback"),
         json={"message_id": character_message_id, "value": "up"},
     )
 
@@ -272,7 +289,7 @@ async def test_post_style_feedback_up_applies_change_and_records_history(
     assert changed_params.issubset(EXPECTED_STYLE_PARAMETERS)
 
     # History must contain an auditable event for this feedback.
-    history_response = await client.get("/api/style/history")
+    history_response = await client.get(_style_url(character_id, "/history"))
     assert history_response.status_code == 200
     history = history_response.json()
     assert set(history.keys()) == {"items", "total"}
@@ -297,16 +314,17 @@ async def test_post_style_feedback_down_is_accepted(
     client: AsyncClient,
     fake_llm: FakeLLMClient,
 ) -> None:
-    """POST /api/style/feedback accepts thumbs down for a character message."""
+    """POST /api/characters/{id}/style/feedback accepts thumbs down for a character message."""
     ids = await _create_character_message(
         client,
         fake_llm=fake_llm,
         user_text="Расскажи что-нибудь смешное",
         reply_chunks=["Шутка ", "дня!"],
     )
+    character_id = ids["character_id"]
 
     response = await client.post(
-        "/api/style/feedback",
+        _style_url(character_id, "/feedback"),
         json={"message_id": ids["character_message_id"], "value": "down"},
     )
 
@@ -318,7 +336,7 @@ async def test_post_style_feedback_down_is_accepted(
     assert isinstance(payload["applied_changes"], list)
     _assert_style_profile_shape(payload["profile"])
 
-    history_response = await client.get("/api/style/history")
+    history_response = await client.get(_style_url(character_id, "/history"))
     assert history_response.status_code == 200
     history_items = history_response.json()["items"]
     assert any(
@@ -331,9 +349,10 @@ async def test_post_style_feedback_down_is_accepted(
 async def test_post_style_feedback_unknown_message_returns_404(
     client: AsyncClient,
 ) -> None:
-    """POST /api/style/feedback returns 404 for an unknown message id."""
+    """POST /api/characters/{id}/style/feedback returns 404 for an unknown message id."""
+    character_id = await _create_character_only(client)
     response = await client.post(
-        "/api/style/feedback",
+        _style_url(character_id, "/feedback"),
         json={"message_id": "00000000-0000-0000-0000-000000000000", "value": "up"},
     )
 
@@ -344,11 +363,11 @@ async def test_post_style_feedback_non_character_message_returns_404(
     client: AsyncClient,
     fake_llm: FakeLLMClient,
 ) -> None:
-    """POST /api/style/feedback rejects a user message (not a character response)."""
+    """POST /api/characters/{id}/style/feedback rejects a user message (not a character response)."""
     ids = await _create_character_message(client, fake_llm=fake_llm)
 
     response = await client.post(
-        "/api/style/feedback",
+        _style_url(ids["character_id"], "/feedback"),
         json={"message_id": ids["user_message_id"], "value": "up"},
     )
 
@@ -359,11 +378,11 @@ async def test_post_style_feedback_invalid_value_returns_422(
     client: AsyncClient,
     fake_llm: FakeLLMClient,
 ) -> None:
-    """POST /api/style/feedback returns 422 for an invalid feedback value."""
+    """POST /api/characters/{id}/style/feedback returns 422 for an invalid feedback value."""
     ids = await _create_character_message(client, fake_llm=fake_llm)
 
     response = await client.post(
-        "/api/style/feedback",
+        _style_url(ids["character_id"], "/feedback"),
         json={"message_id": ids["character_message_id"], "value": "sideways"},
     )
 
@@ -373,17 +392,18 @@ async def test_post_style_feedback_invalid_value_returns_422(
 async def test_post_style_request_applies_changes_and_records_auditable_history(
     client: AsyncClient,
 ) -> None:
-    """POST /api/style/requests applies supported explicit style request."""
+    """POST /api/characters/{id}/style/requests applies supported explicit style request."""
+    character_id = await _create_character_only(client)
     request_text = "Пожалуйста, отвечай короче и без шуток"
 
-    before = await client.get("/api/style")
+    before = await client.get(_style_url(character_id))
     assert before.status_code == 200
     before_profile = before.json()
     before_verbosity = before_profile["parameters"]["verbosity"]["value"]
     before_humor = before_profile["parameters"]["humor"]["value"]
 
     response = await client.post(
-        "/api/style/requests",
+        _style_url(character_id, "/requests"),
         json={"text": request_text},
     )
 
@@ -413,7 +433,7 @@ async def test_post_style_request_applies_changes_and_records_auditable_history(
 
     # The changes should be auditable in history.
     history_response = await client.get(
-        "/api/style/history",
+        _style_url(character_id, "/history"),
         params={"limit": 50, "offset": 0},
     )
     assert history_response.status_code == 200
@@ -446,14 +466,15 @@ async def test_post_style_request_unsupported_is_noop_but_auditable(
     client: AsyncClient,
 ) -> None:
     """Unsupported/ambiguous explicit request is a transparent no-op (MVP contract)."""
+    character_id = await _create_character_only(client)
     request_text = "Будь собой, пожалуйста"
 
-    before = await client.get("/api/style")
+    before = await client.get(_style_url(character_id))
     assert before.status_code == 200
     before_profile = before.json()
 
     response = await client.post(
-        "/api/style/requests",
+        _style_url(character_id, "/requests"),
         json={"text": request_text},
     )
 
@@ -473,7 +494,7 @@ async def test_post_style_request_unsupported_is_noop_but_auditable(
         )
 
     # Preferred MVP: auditable no-op event recorded.
-    history_response = await client.get("/api/style/history")
+    history_response = await client.get(_style_url(character_id, "/history"))
     assert history_response.status_code == 200
     history_items = history_response.json()["items"]
     noop_events = [
@@ -490,29 +511,30 @@ async def test_style_history_is_newest_first_and_reflects_feedback_and_requests(
     client: AsyncClient,
     fake_llm: FakeLLMClient,
 ) -> None:
-    """GET /api/style/history returns newest-first auditable events."""
+    """GET /api/characters/{id}/style/history returns newest-first auditable events."""
     ids = await _create_character_message(
         client,
         fake_llm=fake_llm,
         user_text="Проверка истории стиля",
         reply_chunks=["Хорошо, ", "проверяем."],
     )
+    character_id = ids["character_id"]
 
     feedback_response = await client.post(
-        "/api/style/feedback",
+        _style_url(character_id, "/feedback"),
         json={"message_id": ids["character_message_id"], "value": "up"},
     )
     assert feedback_response.status_code == 200
 
     request_text = "Отвечай подробнее"
     request_response = await client.post(
-        "/api/style/requests",
+        _style_url(character_id, "/requests"),
         json={"text": request_text},
     )
     assert request_response.status_code == 200
     assert request_response.json()["accepted"] is True
 
-    history_response = await client.get("/api/style/history", params={"limit": 50})
+    history_response = await client.get(_style_url(character_id, "/history"), params={"limit": 50})
     assert history_response.status_code == 200
     history = history_response.json()
     assert set(history.keys()) == {"items", "total"}
@@ -584,9 +606,10 @@ async def test_style_history_limit_offset_returns_newest_first_window(
         user_text="Пагинация истории стиля",
         reply_chunks=["Ок, ", "проверяем пагинацию."],
     )
+    character_id = ids["character_id"]
 
     feedback_response = await client.post(
-        "/api/style/feedback",
+        _style_url(character_id, "/feedback"),
         json={"message_id": ids["character_message_id"], "value": "up"},
     )
     assert feedback_response.status_code == 200
@@ -595,13 +618,15 @@ async def test_style_history_limit_offset_returns_newest_first_window(
     second_request = "Пожалуйста, отвечай короче и без шуток"
     for request_text in (first_request, second_request):
         response = await client.post(
-            "/api/style/requests",
+            _style_url(character_id, "/requests"),
             json={"text": request_text},
         )
         assert response.status_code == 200
         assert response.json()["accepted"] is True
 
-    full_history_response = await client.get("/api/style/history", params={"limit": 50})
+    full_history_response = await client.get(
+        _style_url(character_id, "/history"), params={"limit": 50}
+    )
     assert full_history_response.status_code == 200
     full_history = full_history_response.json()
     assert set(full_history.keys()) == {"items", "total"}
@@ -618,11 +643,11 @@ async def test_style_history_limit_offset_returns_newest_first_window(
     assert created_ats == sorted(created_ats, reverse=True)
 
     first_page_response = await client.get(
-        "/api/style/history",
+        _style_url(character_id, "/history"),
         params={"limit": 1, "offset": 0},
     )
     second_page_response = await client.get(
-        "/api/style/history",
+        _style_url(character_id, "/history"),
         params={"limit": 1, "offset": 1},
     )
     assert first_page_response.status_code == 200
@@ -655,7 +680,8 @@ async def test_post_style_reset_restores_defaults_clears_overrides_and_records_e
 
     Also verifies B_i is not exposed/mutable through the style profile contract.
     """
-    before = await client.get("/api/style")
+    character_id = await _create_character_only(client)
+    before = await client.get(_style_url(character_id))
     assert before.status_code == 200
     before_profile = before.json()
     _assert_style_profile_shape(before_profile)
@@ -671,14 +697,16 @@ async def test_post_style_reset_restores_defaults_clears_overrides_and_records_e
         user_text="Сделай стиль другим",
         reply_chunks=["Хорошо, ", "меняю стиль."],
     )
+    # Feedback/request for a real message targets the message's character.
+    message_character_id = ids["character_id"]
     feedback_response = await client.post(
-        "/api/style/feedback",
+        _style_url(message_character_id, "/feedback"),
         json={"message_id": ids["character_message_id"], "value": "up"},
     )
     assert feedback_response.status_code == 200
 
     request_response = await client.post(
-        "/api/style/requests",
+        _style_url(message_character_id, "/requests"),
         json={"text": "Пожалуйста, отвечай короче и без шуток"},
     )
     assert request_response.status_code == 200
@@ -693,7 +721,7 @@ async def test_post_style_reset_restores_defaults_clears_overrides_and_records_e
         for name in EXPECTED_STYLE_PARAMETERS
     )
 
-    reset_response = await client.post("/api/style/reset")
+    reset_response = await client.post(_style_url(message_character_id, "/reset"))
 
     assert reset_response.status_code == 200
     reset_payload = reset_response.json()
@@ -720,7 +748,7 @@ async def test_post_style_reset_restores_defaults_clears_overrides_and_records_e
     assert event["reason"] == "Сброс адаптации пользователем"
     assert event["applied"] is True
 
-    after = await client.get("/api/style")
+    after = await client.get(_style_url(message_character_id))
     assert after.status_code == 200
     after_profile = after.json()
     _assert_style_profile_shape(after_profile)
@@ -729,7 +757,9 @@ async def test_post_style_reset_restores_defaults_clears_overrides_and_records_e
     for name in EXPECTED_STYLE_PARAMETERS:
         assert after_profile["parameters"][name]["value"] == defaults[name]
 
-    history_response = await client.get("/api/style/history", params={"limit": 50})
+    history_response = await client.get(
+        _style_url(message_character_id, "/history"), params={"limit": 50}
+    )
     assert history_response.status_code == 200
     history = history_response.json()
     reset_events = [item for item in history["items"] if item.get("trigger") == "reset"]
@@ -753,25 +783,27 @@ async def test_style_profile_and_history_persist_across_restart(
         fake_llm=fake_llm,
         settings=test_settings,
     ) as first_client:
-        before = await first_client.get("/api/style")
-        assert before.status_code == 200
-        before_profile = before.json()
-        _assert_style_profile_shape(before_profile)
-
         ids = await _create_character_message(
             first_client,
             fake_llm=fake_llm,
             user_text="Сохрани стиль после перезапуска",
             reply_chunks=["Сохраняю ", "контекст."],
         )
+        character_id = ids["character_id"]
+
+        before = await first_client.get(_style_url(character_id))
+        assert before.status_code == 200
+        before_profile = before.json()
+        _assert_style_profile_shape(before_profile)
+
         feedback_response = await first_client.post(
-            "/api/style/feedback",
+            _style_url(character_id, "/feedback"),
             json={"message_id": ids["character_message_id"], "value": "up"},
         )
         assert feedback_response.status_code == 200
 
         request_response = await first_client.post(
-            "/api/style/requests",
+            _style_url(character_id, "/requests"),
             json={"text": request_text},
         )
         assert request_response.status_code == 200
@@ -783,7 +815,7 @@ async def test_style_profile_and_history_persist_across_restart(
         _assert_style_profile_shape(profile_after_changes)
 
         history_response = await first_client.get(
-            "/api/style/history",
+            _style_url(character_id, "/history"),
             params={"limit": 50, "offset": 0},
         )
         assert history_response.status_code == 200
@@ -797,7 +829,7 @@ async def test_style_profile_and_history_persist_across_restart(
         fake_llm=fake_llm,
         settings=test_settings,
     ) as restarted_client:
-        profile_response = await restarted_client.get("/api/style")
+        profile_response = await restarted_client.get(_style_url(character_id))
         assert profile_response.status_code == 200
         restarted_profile = profile_response.json()
         _assert_style_profile_shape(restarted_profile)
@@ -819,7 +851,7 @@ async def test_style_profile_and_history_persist_across_restart(
         )
 
         history_response = await restarted_client.get(
-            "/api/style/history",
+            _style_url(character_id, "/history"),
             params={"limit": 50, "offset": 0},
         )
         assert history_response.status_code == 200
