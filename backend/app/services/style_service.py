@@ -19,7 +19,6 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.character import DEFAULT_CHARACTER_ID
 from app.models.message import Message, MessageRole, MessageStatus
 from app.models.style import StyleChangeEvent, StyleProfile
 
@@ -315,7 +314,7 @@ class StyleService:
 
     async def get_or_create_profile(
         self,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
     ) -> StyleProfile:
         """Return existing style profile or create a default one."""
         profile = await self._get_profile(character_id)
@@ -330,7 +329,7 @@ class StyleService:
 
     async def get_profile(
         self,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
     ) -> StyleProfile | None:
         """Return style profile when it exists."""
         return await self._get_profile(character_id)
@@ -347,7 +346,7 @@ class StyleService:
     async def apply_feedback(
         self,
         *,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         message_id: str,
         value: str,
     ) -> StyleMutationResult:
@@ -409,7 +408,7 @@ class StyleService:
     async def apply_explicit_request(
         self,
         *,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         text: str,
     ) -> StyleMutationResult:
         """Apply an explicit Russian style request within corridors.
@@ -472,7 +471,7 @@ class StyleService:
     async def list_history(
         self,
         *,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[StyleChangeEvent], int]:
@@ -507,7 +506,7 @@ class StyleService:
     async def reset(
         self,
         *,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
     ) -> StyleMutationResult:
         """Reset style profile to defaults and clear s_i/h_i overrides.
 

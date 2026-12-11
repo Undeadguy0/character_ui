@@ -8,8 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Query, status
 from fastapi.responses import JSONResponse
 
-from app.dependencies import DbSession, StyleServiceDep
-from app.models.character import DEFAULT_CHARACTER_ID
+from app.dependencies import CharacterByIdDep, DbSession, StyleServiceDep
 from app.models.style import StyleChangeEvent as StyleChangeEventModel
 from app.models.style import StyleProfile as StyleProfileModel
 from app.schemas.chat import ErrorObject, ErrorResponse
@@ -36,7 +35,7 @@ from app.services.style_service import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/style", tags=["style"])
+router = APIRouter(prefix="/api/characters/{character_id}/style", tags=["style"])
 
 _DEFAULT_HISTORY_LIMIT = 50
 _HISTORY_LIMIT_MIN = 0
@@ -110,12 +109,13 @@ def _to_history_event(event: StyleChangeEventModel) -> StyleChangeEvent:
 
 @router.get("", response_model=None)
 async def get_style_profile(
+    character: CharacterByIdDep,
     db: DbSession,
     style_service: StyleServiceDep,
 ) -> StyleProfileResponse | JSONResponse:
     """Return current style profile (effective values + corridors)."""
     try:
-        profile = await style_service.get_or_create_profile(DEFAULT_CHARACTER_ID)
+        profile = await style_service.get_or_create_profile(character.id)
         await db.commit()
         await db.refresh(profile)
     except Exception:
@@ -131,6 +131,7 @@ async def get_style_profile(
 
 @router.get("/history", response_model=None)
 async def get_style_history(
+    character: CharacterByIdDep,
     style_service: StyleServiceDep,
     limit: int = Query(default=_DEFAULT_HISTORY_LIMIT),
     offset: int = Query(default=_HISTORY_OFFSET_MIN),
@@ -154,7 +155,7 @@ async def get_style_history(
 
     try:
         items, total = await style_service.list_history(
-            character_id=DEFAULT_CHARACTER_ID,
+            character_id=character.id,
             limit=limit,
             offset=offset,
         )
@@ -174,6 +175,7 @@ async def get_style_history(
 
 @router.post("/feedback", response_model=None)
 async def post_style_feedback(
+    character: CharacterByIdDep,
     request: StyleFeedbackRequest,
     db: DbSession,
     style_service: StyleServiceDep,
@@ -181,7 +183,7 @@ async def post_style_feedback(
     """Record thumbs up/down feedback and apply bounded style adaptation."""
     try:
         result = await style_service.apply_feedback(
-            character_id=DEFAULT_CHARACTER_ID,
+            character_id=character.id,
             message_id=request.message_id,
             value=request.value,
         )
@@ -220,6 +222,7 @@ async def post_style_feedback(
 
 @router.post("/requests", response_model=None)
 async def post_style_request(
+    character: CharacterByIdDep,
     request: StyleRequestRequest,
     db: DbSession,
     style_service: StyleServiceDep,
@@ -227,7 +230,7 @@ async def post_style_request(
     """Apply an explicit user style request within safe corridors."""
     try:
         result = await style_service.apply_explicit_request(
-            character_id=DEFAULT_CHARACTER_ID,
+            character_id=character.id,
             text=request.text,
         )
 
@@ -239,7 +242,7 @@ async def post_style_request(
         first_change = result.applied_changes[0] if summary_applied else None
         db.add(
             StyleChangeEventModel(
-                character_id=DEFAULT_CHARACTER_ID,
+                character_id=character.id,
                 trigger="explicit_request",
                 reason=f"Явный запрос пользователя: {request.text}",
                 message_id=None,
@@ -273,6 +276,7 @@ async def post_style_request(
 
 @router.post("/reset", response_model=None)
 async def post_style_reset(
+    character: CharacterByIdDep,
     db: DbSession,
     style_service: StyleServiceDep,
 ) -> StyleResetResponse | JSONResponse:
@@ -285,7 +289,7 @@ async def post_style_reset(
     - reset is recorded in history.
     """
     try:
-        result = await style_service.reset(character_id=DEFAULT_CHARACTER_ID)
+        result = await style_service.reset(character_id=character.id)
         await db.commit()
         await db.refresh(result.profile)
     except Exception:

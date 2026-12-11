@@ -21,7 +21,7 @@ from app.llm.prompts import (
     build_story_contradiction_check_messages,
     build_story_generation_messages,
 )
-from app.models.character import DEFAULT_CHARACTER_ID, CharacterProfile
+from app.models.character import CharacterProfile
 from app.models.emotion_log import EmotionSourceType
 from app.models.memory import MemoryFact, MemorySubjectType
 from app.models.message import DEFAULT_CONVERSATION_ID, Message, MessageRole
@@ -317,7 +317,7 @@ class _GenerationContext:
 
 
 class StoryService:
-    """Persisted story timeline operations for the default character.
+    """Persisted story timeline operations for an explicit character.
 
     The service is intentionally fail-safe for callers: generation entry points
     report skipped outcomes instead of raising on normal no-op conditions.
@@ -399,7 +399,7 @@ class StoryService:
     async def has_processed_gap(
         self,
         *,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         conversation_id: str = DEFAULT_CONVERSATION_ID,
         gap_end_at: datetime,
         gap_start_at: datetime | None = None,
@@ -425,7 +425,7 @@ class StoryService:
     async def list_timeline(
         self,
         *,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         conversation_id: str = DEFAULT_CONVERSATION_ID,
         limit: int = DEFAULT_STORY_LIST_LIMIT,
     ) -> list[StoryEvent]:
@@ -450,7 +450,7 @@ class StoryService:
     async def list_stories(
         self,
         *,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         conversation_id: str = DEFAULT_CONVERSATION_ID,
         limit: int = DEFAULT_STORY_LIST_LIMIT,
     ) -> list[StoryEvent]:
@@ -464,7 +464,7 @@ class StoryService:
     async def get_prompt_timeline_context(
         self,
         *,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         conversation_id: str = DEFAULT_CONVERSATION_ID,
         limit: int = DEFAULT_STORY_LIST_LIMIT,
         now: datetime | None = None,
@@ -515,7 +515,7 @@ class StoryService:
     async def generate_for_gap(
         self,
         *,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         conversation_id: str = DEFAULT_CONVERSATION_ID,
         now: datetime | None = None,
         exclude_message_id: str | None = None,

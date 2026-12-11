@@ -5,8 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Query, status
 from fastapi.responses import JSONResponse
 
-from app.dependencies import MoodServiceDep
-from app.models.character import DEFAULT_CHARACTER_ID
+from app.dependencies import CharacterByIdDep, MoodServiceDep
 from app.schemas.chat import ErrorObject, ErrorResponse
 from app.schemas.mood import (
     EmotionLogEntry,
@@ -29,10 +28,16 @@ def _error_response(status_code: int, *, code: str, message: str) -> JSONRespons
     return JSONResponse(status_code=status_code, content=payload.model_dump())
 
 
-@router.get("/mood", response_model=MoodStateResponse)
-async def get_mood(mood_service: MoodServiceDep) -> MoodStateResponse:
-    """Return the default character mood after time-based settling toward baseline."""
-    state = await mood_service.read_state(DEFAULT_CHARACTER_ID)
+@router.get(
+    "/characters/{character_id}/mood",
+    response_model=MoodStateResponse,
+)
+async def get_mood(
+    character: CharacterByIdDep,
+    mood_service: MoodServiceDep,
+) -> MoodStateResponse:
+    """Return the character mood after time-based settling toward baseline."""
+    state = await mood_service.read_state(character.id)
     return MoodStateResponse(
         mood=MoodStateSchema(
             character_id=state.character_id,
@@ -49,8 +54,9 @@ async def get_mood(mood_service: MoodServiceDep) -> MoodStateResponse:
     )
 
 
-@router.get("/mood/journal", response_model=None)
+@router.get("/characters/{character_id}/mood/journal", response_model=None)
 async def get_mood_journal(
+    character: CharacterByIdDep,
     mood_service: MoodServiceDep,
     limit: int = Query(default=_JOURNAL_LIMIT_DEFAULT),
 ) -> MoodJournalResponse | JSONResponse:
@@ -65,7 +71,7 @@ async def get_mood_journal(
             ),
         )
 
-    rows = await mood_service.list_journal(DEFAULT_CHARACTER_ID, limit=limit)
+    rows = await mood_service.list_journal(character.id, limit=limit)
     items = [
         EmotionLogEntry(
             id=row.id,

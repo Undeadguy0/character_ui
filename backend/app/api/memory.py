@@ -1,18 +1,16 @@
-"""Memory HTTP routes: list and delete active memory facts."""
+"""Memory HTTP routes: list and delete active character memory facts."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Query, Response, status
 from fastapi.responses import JSONResponse
 
-from app.dependencies import DbSession, MemoryServiceDep
-from app.models.character import DEFAULT_CHARACTER_ID
-from app.models.message import DEFAULT_CONVERSATION_ID
+from app.dependencies import CharacterByIdDep, DbSession, MemoryServiceDep
 from app.schemas.chat import ErrorObject, ErrorResponse
 from app.schemas.memory import MemoryFact as MemoryFactSchema
 from app.schemas.memory import MemoryListResponse
 
-router = APIRouter(prefix="/api/memory", tags=["memory"])
+router = APIRouter(prefix="/api/characters/{character_id}/memory", tags=["memory"])
 
 _LIMIT_MIN = 1
 _LIMIT_MAX = 200
@@ -25,13 +23,14 @@ def _error_response(status_code: int, *, code: str, message: str) -> JSONRespons
     return JSONResponse(status_code=status_code, content=payload.model_dump())
 
 
-@router.get("", response_model=None)
+@router.get("/facts", response_model=None)
 async def list_memory_facts(
+    character: CharacterByIdDep,
     db: DbSession,
     memory_service: MemoryServiceDep,
     limit: int = Query(default=_LIMIT_DEFAULT),
 ) -> MemoryListResponse | JSONResponse:
-    """Return active memory facts for the default character/conversation."""
+    """Return active memory facts for the selected character."""
     if limit < _LIMIT_MIN or limit > _LIMIT_MAX:
         return _error_response(
             status.HTTP_400_BAD_REQUEST,
@@ -41,8 +40,7 @@ async def list_memory_facts(
 
     facts = await memory_service.list_active_facts(
         db,
-        character_id=DEFAULT_CHARACTER_ID,
-        conversation_id=DEFAULT_CONVERSATION_ID,
+        character_id=character.id,
         limit=limit,
     )
     items = [
@@ -64,21 +62,21 @@ async def list_memory_facts(
 
 
 @router.delete(
-    "/{fact_id}",
+    "/facts/{fact_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     response_model=None,
 )
 async def delete_memory_fact(
     fact_id: str,
+    character: CharacterByIdDep,
     db: DbSession,
     memory_service: MemoryServiceDep,
 ) -> Response | JSONResponse:
-    """Delete a memory fact from active memory."""
+    """Delete a memory fact from the selected character's active memory."""
     deleted = await memory_service.delete_fact(
         db,
         fact_id=fact_id,
-        character_id=DEFAULT_CHARACTER_ID,
-        conversation_id=DEFAULT_CONVERSATION_ID,
+        character_id=character.id,
     )
     if not deleted:
         return _error_response(

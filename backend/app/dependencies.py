@@ -40,6 +40,7 @@ from app.models.character import CharacterProfile
 from app.services.character_service import CharacterNotFoundError, CharacterService
 from app.services.chat_service import ChatService
 from app.services.conversation_service import ConversationService
+from app.services.lore_suggestion_service import LoreSuggestionService
 from app.services.memory_service import MemoryService
 from app.services.mood_service import MoodService
 from app.services.settings_service import SettingsService
@@ -58,6 +59,7 @@ __all__ = [
     "ConversationServiceDep",
     "DbSession",
     "LLMClientDep",
+    "LoreSuggestionServiceDep",
     "MemoryServiceDep",
     "MoodServiceDep",
     "NewsServiceDep",
@@ -73,6 +75,7 @@ __all__ = [
     "get_conversation_service",
     "get_db",
     "get_llm_client",
+    "get_lore_suggestion_service",
     "get_memory_service",
     "get_mood_service",
     "get_news_service",
@@ -200,6 +203,14 @@ def get_conversation_service(
     return ConversationService(session=session)
 
 
+def get_lore_suggestion_service(
+    session: Annotated[AsyncSession, Depends(get_db)],
+    llm_client: Annotated[LLMClient, Depends(get_llm_client)],
+) -> LoreSuggestionService:
+    """Build a lore suggestion service bound to DB session and LLM client."""
+    return LoreSuggestionService(session=session, llm_client=llm_client)
+
+
 def get_story_service(
     session: Annotated[AsyncSession, Depends(get_db)],
     llm_client: Annotated[LLMClient, Depends(get_llm_client)],
@@ -243,5 +254,8 @@ CharacterServiceDep = Annotated[CharacterService, Depends(get_character_service)
 CharacterByIdDep = Annotated[CharacterProfile, Depends(get_character_or_404)]
 ConversationServiceDep = Annotated[
     ConversationService, Depends(get_conversation_service)
+]
+LoreSuggestionServiceDep = Annotated[
+    LoreSuggestionService, Depends(get_lore_suggestion_service)
 ]
 ApplyEvaluationDep = Annotated[ApplyEvaluationFn, Depends(get_apply_evaluation)]

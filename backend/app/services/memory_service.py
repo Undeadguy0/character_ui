@@ -27,7 +27,6 @@ from app.llm.prompts import (
     build_fact_extraction_messages,
 )
 from app.models.memory import ConversationSummary, MemoryFact, MemorySubjectType
-from app.models.message import DEFAULT_CONVERSATION_ID
 
 logger = logging.getLogger(__name__)
 
@@ -244,7 +243,7 @@ class MemoryService:
         session: AsyncSession,
         *,
         character_id: str,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         current_message: str,
         limit: int = DEFAULT_MEMORY_FACT_LIMIT,
         now: datetime | None = None,
@@ -253,7 +252,7 @@ class MemoryService:
 
         This method is read-only. On failure it returns an empty context.
         ``conversation_id`` is accepted for backward compatibility and ignored:
-        memory is character-scoped.
+        memory is character-scoped and shared across chats of the same character.
         """
         _ = conversation_id
         try:
@@ -291,11 +290,12 @@ class MemoryService:
         session: AsyncSession,
         *,
         character_id: str,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         limit: int = 100,
     ) -> list[MemoryFact]:
         """Return active facts newest-first for a character scope.
 
+        Memory is character-scoped and shared across chats of the same character.
         ``conversation_id`` is accepted for backward compatibility and ignored.
         """
         _ = conversation_id
@@ -317,10 +317,11 @@ class MemoryService:
         session: AsyncSession,
         *,
         character_id: str,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
     ) -> ConversationSummary | None:
         """Return the current conversation summary for scope, if any.
 
+        Memory is character-scoped and shared across chats of the same character.
         ``conversation_id`` is accepted for backward compatibility and ignored.
         """
         _ = conversation_id
@@ -336,7 +337,7 @@ class MemoryService:
         session: AsyncSession,
         *,
         character_id: str,
-        conversation_id: str,
+        conversation_id: str | None = None,
         candidate: ExtractedFactCandidate,
         source_message_id: str | None,
         now: datetime | None = None,
@@ -345,7 +346,8 @@ class MemoryService:
 
         Dedupe key is (character_id, subject_type, normalized subject_name,
         fact_key) among active rows. ``conversation_id`` is accepted for backward
-        compatibility and ignored: memory is character-scoped.
+        compatibility and ignored: memory is character-scoped and shared across
+        chats of the same character.
         """
         _ = conversation_id
         try:
@@ -411,7 +413,9 @@ class MemoryService:
     ) -> bool:
         """Delete a fact by id. Returns ``False`` when no matching fact exists.
 
-        ``conversation_id`` is accepted for backward compatibility and ignored.
+        When ``character_id`` is provided, deletion is scoped to that character.
+        ``conversation_id`` is accepted for backward compatibility and ignored:
+        memory is character-scoped and shared across chats of the same character.
         """
         _ = conversation_id
         stmt = select(MemoryFact).where(MemoryFact.id == fact_id)
@@ -428,7 +432,7 @@ class MemoryService:
         session: AsyncSession,
         *,
         character_id: str,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         previous_summary: str | None = None,
         messages: Sequence[Mapping[str, Any]] = (),
         covered_until_message_id: str | None = None,
@@ -441,7 +445,8 @@ class MemoryService:
         When ``summary_text`` is provided, it is persisted directly. Otherwise the
         method attempts LLM-based refresh from ``previous_summary`` and ``messages``.
         On invalid/failed LLM output the existing summary is left unchanged.
-        ``conversation_id`` is accepted for backward compatibility and ignored.
+        ``conversation_id`` is accepted for backward compatibility and ignored:
+        memory is character-scoped and shared across chats of the same character.
         """
         _ = conversation_id
         try:
@@ -514,7 +519,7 @@ class MemoryService:
         session: AsyncSession,
         *,
         character_id: str,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         user_message_id: str,
         user_message: str,
         character_reply: str,
@@ -527,7 +532,8 @@ class MemoryService:
 
         Safe no-op on any failure: logs and returns without raising.
         Callers (chat path) must not depend on this succeeding.
-        ``conversation_id`` is accepted for backward compatibility and ignored.
+        ``conversation_id`` is accepted for backward compatibility and ignored:
+        memory is character-scoped and shared across chats of the same character.
         """
         _ = conversation_id
         try:
@@ -547,7 +553,6 @@ class MemoryService:
                         await self.upsert_fact(
                             session,
                             character_id=character_id,
-                            conversation_id=DEFAULT_CONVERSATION_ID,
                             candidate=candidate,
                             source_message_id=user_message_id,
                             now=moment,
@@ -746,7 +751,7 @@ class MemoryService:
         session: AsyncSession,
         *,
         character_id: str,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         subject_type: MemorySubjectType,
         subject_name: str,
         fact_key: str,

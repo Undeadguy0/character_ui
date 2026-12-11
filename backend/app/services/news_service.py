@@ -28,10 +28,14 @@ import httpx
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.character import DEFAULT_CHARACTER_ID
 from app.models.news import NewsItem, NewsSource
 
 logger = logging.getLogger(__name__)
+
+
+class NewsSourceNotFoundError(LookupError):
+    """Raised when a news source does not exist for the given character."""
+
 
 NEWS_FETCH_TIMEOUT_SECONDS = 10.0
 DEFAULT_NEWS_LIST_LIMIT = 20
@@ -376,7 +380,7 @@ class NewsService:
     async def list_sources(
         self,
         *,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         enabled_only: bool = False,
     ) -> list[NewsSource]:
         """List configured news sources for a character."""
@@ -391,19 +395,20 @@ class NewsService:
         self,
         source_id: str,
         *,
-        character_id: str | None = None,
+        character_id: str,
     ) -> NewsSource | None:
-        """Load a source by id (optionally scoped to character)."""
-        stmt = select(NewsSource).where(NewsSource.id == source_id)
-        if character_id is not None:
-            stmt = stmt.where(NewsSource.character_id == character_id)
+        """Load a source by id scoped to a character."""
+        stmt = select(NewsSource).where(
+            NewsSource.id == source_id,
+            NewsSource.character_id == character_id,
+        )
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
 
     async def create_source(
         self,
         *,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         name: str,
         feed_url: str,
         scope: str,
@@ -461,7 +466,7 @@ class NewsService:
     async def list_news(
         self,
         *,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         limit: int = DEFAULT_NEWS_LIST_LIMIT,
     ) -> list[tuple[NewsItem, NewsSource | None]]:
         """List cached news items for a character, newest first.
@@ -488,7 +493,7 @@ class NewsService:
         rows = result.all()
         return [(row[0], row[1]) for row in rows]
 
-    async def count_news(self, *, character_id: str = DEFAULT_CHARACTER_ID) -> int:
+    async def count_news(self, *, character_id: str) -> int:
         """Return total cached news items for a character."""
         stmt = (
             select(func.count())
@@ -505,18 +510,22 @@ class NewsService:
     async def refresh_sources(
         self,
         *,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         source_id: str | None = None,
     ) -> dict[str, Any]:
-        """Refresh enabled sources and return a refresh summary.
+        """Refresh enabled sources for a character and return a refresh summary.
 
-        Per-source failures are captured in source status/error fields and do
-        not raise. This method only raises for unexpected DB-level failures.
+        Per-source fetch/parse failures are captured in source status/error
+        fields and do not raise. This method raises
+        :class:`NewsSourceNotFoundError` when an explicit ``source_id`` does not
+        belong to the given character. Unexpected DB-level failures may raise.
         """
         sources = await self._select_sources_for_refresh(
             character_id=character_id,
             source_id=source_id,
         )
+        if source_id is not None and not sources:
+            raise NewsSourceNotFoundError("News source not found")
 
         refreshed_sources = 0
         new_items = 0
@@ -536,9 +545,17 @@ class NewsService:
             "sources": statuses,
         }
 
-    async def refresh(self, **kwargs: Any) -> dict[str, Any]:
+    async def refresh(
+        self,
+        *,
+        character_id: str,
+        source_id: str | None = None,
+    ) -> dict[str, Any]:
         """Alias for refresh_sources (compatibility with callers)."""
-        return await self.refresh_sources(**kwargs)
+        return await self.refresh_sources(
+            character_id=character_id,
+            source_id=source_id,
+        )
 
     async def _select_sources_for_refresh(
         self,
@@ -546,14 +563,17 @@ class NewsService:
         character_id: str,
         source_id: str | None,
     ) -> list[NewsSource]:
-        """Select sources to refresh.
+        """Select sources to refresh for a character.
 
-        When source_id is provided, refresh only that source (even if disabled),
-        scoped to character when possible. When absent, refresh enabled sources.
+        When ``source_id`` is provided, select only that source (even if
+        disabled) and enforce character ownership. When absent, select all
+        enabled sources owned by the character.
         """
         if source_id:
-            stmt = select(NewsSource).where(NewsSource.id == source_id)
-            stmt = stmt.where(NewsSource.character_id == character_id)
+            stmt = select(NewsSource).where(
+                NewsSource.id == source_id,
+                NewsSource.character_id == character_id,
+            )
             result = await self._session.execute(stmt)
             source = result.scalar_one_or_none()
             return [source] if source is not None else []

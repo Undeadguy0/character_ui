@@ -7,9 +7,7 @@ import logging
 from fastapi import APIRouter, Body, Query, status
 from fastapi.responses import JSONResponse
 
-from app.dependencies import StoryServiceDep
-from app.models.character import DEFAULT_CHARACTER_ID
-from app.models.message import DEFAULT_CONVERSATION_ID
+from app.dependencies import CharacterByIdDep, StoryServiceDep
 from app.models.story import StoryEvent
 from app.schemas.chat import ErrorObject, ErrorResponse
 from app.schemas.story import (
@@ -23,7 +21,7 @@ from app.schemas.story import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/stories", tags=["stories"])
+router = APIRouter(prefix="/api/characters/{character_id}/stories", tags=["stories"])
 
 _LIMIT_MIN = 1
 _LIMIT_MAX = 200
@@ -57,10 +55,11 @@ def _to_story_schema(event: StoryEvent) -> StoryEventSchema:
 
 @router.get("", response_model=None)
 async def list_stories(
+    character: CharacterByIdDep,
     story_service: StoryServiceDep,
     limit: int = Query(default=_LIMIT_DEFAULT),
 ) -> StoryTimelineResponse | JSONResponse:
-    """Return fictional timeline entries for the default character."""
+    """Return fictional timeline entries for the requested character."""
     if limit < _LIMIT_MIN or limit > _LIMIT_MAX:
         return _error_response(
             status.HTTP_400_BAD_REQUEST,
@@ -70,8 +69,7 @@ async def list_stories(
 
     try:
         events = await story_service.list_stories(
-            character_id=DEFAULT_CHARACTER_ID,
-            conversation_id=DEFAULT_CONVERSATION_ID,
+            character_id=character.id,
             limit=limit,
         )
     except Exception:
@@ -87,6 +85,7 @@ async def list_stories(
 
 @router.post("/generate", response_model=None)
 async def generate_stories(
+    character: CharacterByIdDep,
     story_service: StoryServiceDep,
     request: StoryGenerateRequest | None = _OPTIONAL_GENERATE_BODY,
 ) -> StoryGenerateResponse | JSONResponse:
@@ -95,8 +94,7 @@ async def generate_stories(
 
     try:
         result = await story_service.generate_for_gap(
-            character_id=DEFAULT_CHARACTER_ID,
-            conversation_id=DEFAULT_CONVERSATION_ID,
+            character_id=character.id,
             now=payload.now,
         )
     except Exception:

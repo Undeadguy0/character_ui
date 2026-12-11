@@ -66,23 +66,23 @@
 
 ### Wave 3.2 — Backend domain migration (parallel, different files)
 
-- [ ] T011 [P] [US1] Refactor mood router to `/api/characters/{character_id}/mood` and `/journal` with character existence check in `backend/app/api/mood.py`; remove `DEFAULT_CHARACTER_ID` usage
-- [ ] T012 [P] [US1] Refactor memory router to `/api/characters/{character_id}/memory/facts` (list/delete) with character existence check in `backend/app/api/memory.py`; remove `DEFAULT_CHARACTER_ID`/`DEFAULT_CONVERSATION_ID` runtime usage
-- [ ] T013 [P] [US1] Refactor stories router to `/api/characters/{character_id}/stories` and `/generate` with character existence check in `backend/app/api/stories.py`; remove default context assumptions
-- [ ] T014 [P] [US1] Refactor news/router source+items+refresh endpoints to `/api/characters/{character_id}/news*` in `backend/app/api/news.py`; enforce character ownership for sources/items and 404 for missing character/source
-- [ ] T015 [P] [US1] Refactor style router to `/api/characters/{character_id}/style*` (``, `/history`, `/feedback`, `/requests`, `/reset`) in `backend/app/api/style.py`; remove default context assumptions
+- [x] T011 [P] [US1] Refactor mood router to `/api/characters/{character_id}/mood` and `/journal` with character existence check in `backend/app/api/mood.py`; remove `DEFAULT_CHARACTER_ID` usage
+- [x] T012 [P] [US1] Refactor memory router to `/api/characters/{character_id}/memory/facts` (list/delete) with character existence check in `backend/app/api/memory.py`; remove `DEFAULT_CHARACTER_ID`/`DEFAULT_CONVERSATION_ID` runtime usage
+- [x] T013 [P] [US1] Refactor stories router to `/api/characters/{character_id}/stories` and `/generate` with character existence check in `backend/app/api/stories.py`; remove default context assumptions
+- [x] T014 [P] [US1] Refactor news/router source+items+refresh endpoints to `/api/characters/{character_id}/news*` in `backend/app/api/news.py`; enforce character ownership for sources/items and 404 for missing character/source
+- [x] T015 [P] [US1] Refactor style router to `/api/characters/{character_id}/style*` (``, `/history`, `/feedback`, `/requests`, `/reset`) in `backend/app/api/style.py`; remove default context assumptions
 
 ### Wave 3.3 — Service/dependency alignment (parallel where files differ)
 
-- [ ] T016 [P] [US1] Update mood service/context loading for explicit character_id and missing-character behavior in `backend/app/services/mood_service.py` (preserve decay/journal semantics)
-- [ ] T017 [P] [US1] Update memory service API usage for character-scope facts/summaries in `backend/app/services/memory_service.py` (shared across same-character chats, no conversation-default fallback)
-- [ ] T018 [P] [US1] Update stories service for explicit character scope in `backend/app/services/story_service.py` (preserve fictional story behavior)
-- [ ] T019 [P] [US1] Update news service for explicit character-owned sources/items/refresh in `backend/app/services/news_service.py` (preserve fail-safe refresh behavior)
-- [ ] T020 [P] [US1] Update style service for explicit character scope in `backend/app/services/style_service.py` (preserve bounds/reset/history semantics)
+- [x] T016 [P] [US1] Update mood service/context loading for explicit character_id and missing-character behavior in `backend/app/services/mood_service.py` (preserve decay/journal semantics)
+- [x] T017 [P] [US1] Update memory service API usage for character-scope facts/summaries in `backend/app/services/memory_service.py` (shared across same-character chats, no conversation-default fallback)
+- [x] T018 [P] [US1] Update stories service for explicit character scope in `backend/app/services/story_service.py` (preserve fictional story behavior)
+- [x] T019 [P] [US1] Update news service for explicit character-owned sources/items/refresh in `backend/app/services/news_service.py` (preserve fail-safe refresh behavior)
+- [x] T020 [P] [US1] Update style service for explicit character scope in `backend/app/services/style_service.py` (preserve bounds/reset/history semantics)
 
 ### Wave 3.4 — Wiring (sequential)
 
-- [ ] T021 [US1] Wire character-scoped routers/dependencies and remove contextless assumptions in `backend/app/main.py` and `backend/app/dependencies.py` (keep `/api/settings` global)
+- [x] T021 [US1] Wire character-scoped routers/dependencies and remove contextless assumptions in `backend/app/main.py` and `backend/app/dependencies.py` (keep `/api/settings` global)
 - [ ] T022 [US1] Run focused US1 backend tests for mood/memory/stories/news/style and fix regressions in touched files (`backend/tests/integration/test_mood_journal.py`, `test_mood_persistence.py`, `test_memory_flow.py`, `test_story_timeline.py`, `test_news_sources.py`, `test_style_feedback.py`)
 
 **Checkpoint**: US1 independently passes; no old contextless mood/memory/news/stories/style routes.
@@ -102,13 +102,13 @@
 
 ### Wave 4.2 — Backend implementation (parallel, different files)
 
-- [ ] T025 [P] [US3] Implement lore suggestion service in `backend/app/services/lore_suggestion_service.py` (explicit generate, no-op/failure => clear error + no DB row, accept transactional apply + audit snapshot, reject status-only)
-- [ ] T026 [P] [US3] Implement lore suggestions API router in `backend/app/api/lore_suggestions.py` for `POST/GET /api/characters/{character_id}/lore-suggestions` and `POST .../{suggestion_id}/accept|reject`
-- [ ] T027 [P] [US3] Add lore suggestion service dependency/provider in `backend/app/dependencies.py` and export schema/model wiring as needed in `backend/app/schemas/__init__.py`
+- [x] T025 [P] [US3] Implement lore suggestion service in `backend/app/services/lore_suggestion_service.py` (explicit generate, no-op/failure => clear error + no DB row, accept transactional apply + audit snapshot, reject status-only)
+- [x] T026 [P] [US3] Implement lore suggestions API router in `backend/app/api/lore_suggestions.py` for `POST/GET /api/characters/{character_id}/lore-suggestions` and `POST .../{suggestion_id}/accept|reject`
+- [x] T027 [P] [US3] Add lore suggestion service dependency/provider in `backend/app/dependencies.py` and export schema/model wiring as needed in `backend/app/schemas/__init__.py`
 
 ### Wave 4.3 — Wiring (sequential)
 
-- [ ] T028 [US3] Register lore suggestions router in `backend/app/main.py` and ensure character delete cascade still covers lore suggestions in `backend/app/services/character_service.py`
+- [x] T028 [US3] Register lore suggestions router in `backend/app/main.py` and ensure character delete cascade still covers lore suggestions in `backend/app/services/character_service.py`
 - [ ] T029 [US3] Run focused US3 tests in `backend/tests/integration/test_lore_suggestions_api.py` and `backend/tests/unit/test_lore_suggestion_service.py`; fix regressions
 
 **Checkpoint**: US3 independently passes; lore never mutates silently.

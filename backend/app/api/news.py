@@ -7,8 +7,7 @@ import logging
 from fastapi import APIRouter, Body, Query, Response, status
 from fastapi.responses import JSONResponse
 
-from app.dependencies import DbSession, NewsServiceDep
-from app.models.character import DEFAULT_CHARACTER_ID
+from app.dependencies import CharacterByIdDep, DbSession, NewsServiceDep
 from app.models.news import NewsItem as NewsItemModel
 from app.models.news import NewsSource as NewsSourceModel
 from app.schemas.chat import ErrorObject, ErrorResponse
@@ -26,7 +25,7 @@ from app.schemas.news import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/news", tags=["news"])
+router = APIRouter(prefix="/api/characters/{character_id}/news", tags=["news"])
 
 _DEFAULT_LIMIT = 20
 _LIMIT_MIN = 0
@@ -77,11 +76,12 @@ def _to_news_item_schema(
 
 @router.get("/sources", response_model=None)
 async def list_news_sources(
+    character: CharacterByIdDep,
     news_service: NewsServiceDep,
 ) -> NewsSourceListResponse | JSONResponse:
-    """Return configured RSS/Atom sources for the default character."""
+    """Return configured RSS/Atom sources for the character."""
     try:
-        sources = await news_service.list_sources(character_id=DEFAULT_CHARACTER_ID)
+        sources = await news_service.list_sources(character_id=character.id)
     except Exception:
         logger.exception("Failed to list news sources")
         return _error_response(
@@ -95,14 +95,15 @@ async def list_news_sources(
 
 @router.post("/sources", response_model=None, status_code=status.HTTP_201_CREATED)
 async def create_news_source(
+    character: CharacterByIdDep,
     request: NewsSourceCreateRequest,
     db: DbSession,
     news_service: NewsServiceDep,
 ) -> NewsSource | JSONResponse:
-    """Create a new RSS/Atom news source."""
+    """Create a new RSS/Atom news source for the character."""
     try:
         source = await news_service.create_source(
-            character_id=DEFAULT_CHARACTER_ID,
+            character_id=character.id,
             name=request.name,
             feed_url=str(request.feed_url),
             scope=request.scope,
@@ -123,16 +124,17 @@ async def create_news_source(
 
 @router.patch("/sources/{source_id}", response_model=None)
 async def update_news_source(
+    character: CharacterByIdDep,
     source_id: str,
     request: NewsSourceUpdateRequest,
     db: DbSession,
     news_service: NewsServiceDep,
 ) -> NewsSource | JSONResponse:
-    """Update an existing RSS/Atom news source."""
+    """Update an existing RSS/Atom news source owned by the character."""
     try:
         source = await news_service.get_source(
             source_id,
-            character_id=DEFAULT_CHARACTER_ID,
+            character_id=character.id,
         )
         if source is None:
             return _error_response(
@@ -167,6 +169,7 @@ async def update_news_source(
     response_model=None,
 )
 async def delete_news_source(
+    character: CharacterByIdDep,
     source_id: str,
     db: DbSession,
     news_service: NewsServiceDep,
@@ -175,7 +178,7 @@ async def delete_news_source(
     try:
         source = await news_service.get_source(
             source_id,
-            character_id=DEFAULT_CHARACTER_ID,
+            character_id=character.id,
         )
         if source is None:
             return _error_response(
@@ -199,11 +202,11 @@ async def delete_news_source(
 
 @router.get("", response_model=None)
 async def list_news(
+    character: CharacterByIdDep,
     news_service: NewsServiceDep,
     limit: int = Query(default=_DEFAULT_LIMIT),
-    character_id: str = Query(default=DEFAULT_CHARACTER_ID),
 ) -> NewsListResponse | JSONResponse:
-    """Return cached real news items (never fictional stories)."""
+    """Return cached real news items for the character (never fictional stories)."""
     if limit < _LIMIT_MIN or limit > _LIMIT_MAX:
         return _error_response(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -212,7 +215,7 @@ async def list_news(
         )
 
     try:
-        rows = await news_service.list_news(character_id=character_id, limit=limit)
+        rows = await news_service.list_news(character_id=character.id, limit=limit)
     except Exception:
         logger.exception("Failed to list cached news items")
         return _error_response(
@@ -227,11 +230,12 @@ async def list_news(
 
 @router.post("/refresh", response_model=None)
 async def refresh_news(
+    character: CharacterByIdDep,
     news_service: NewsServiceDep,
     db: DbSession,
     request: NewsRefreshRequest | None = _OPTIONAL_REFRESH_BODY,
 ) -> NewsRefreshResponse | JSONResponse:
-    """Refresh RSS sources and return per-source statuses.
+    """Refresh RSS sources for the character and return per-source statuses.
 
     Per-source fetch/parse failures are reported in the response; the endpoint
     still returns 200 when the refresh attempt completed.
@@ -239,8 +243,20 @@ async def refresh_news(
     payload = request or NewsRefreshRequest()
 
     try:
+        if payload.source_id is not None:
+            source = await news_service.get_source(
+                payload.source_id,
+                character_id=character.id,
+            )
+            if source is None:
+                return _error_response(
+                    status.HTTP_404_NOT_FOUND,
+                    code="news_source_not_found",
+                    message="Источник новостей не найден.",
+                )
+
         result = await news_service.refresh_sources(
-            character_id=DEFAULT_CHARACTER_ID,
+            character_id=character.id,
             source_id=payload.source_id,
         )
         await db.commit()

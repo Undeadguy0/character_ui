@@ -13,7 +13,7 @@ from app.emotions.engine import MoodApplyResult, ProfileTraits, apply_evaluation
 from app.emotions.formulas import clamp, decay
 from app.emotions.types import EmotionAxis
 from app.evaluator.base import EvaluationResult
-from app.models.character import DEFAULT_CHARACTER_ID, CharacterProfile
+from app.models.character import CharacterProfile
 from app.models.emotion_log import EmotionAxis as LogAxis
 from app.models.emotion_log import EmotionLog, EmotionSourceType
 from app.models.mood import MoodState
@@ -90,11 +90,14 @@ class MoodService:
 
     async def get_or_create_state(
         self,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         *,
         now: datetime | None = None,
     ) -> MoodState:
         """Load mood for ``character_id``, creating or repairing from baseline.
+
+        The character profile must already exist; missing characters raise
+        ``LookupError`` so API dependencies can map the error to 404.
 
         Missing or invalid axis values recover to profile baselines (FR-012).
         """
@@ -220,11 +223,15 @@ class MoodService:
 
     async def read_state(
         self,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         *,
         now: datetime | None = None,
     ) -> MoodState:
-        """Return mood after missing/invalid recovery and time decay."""
+        """Return mood after missing/invalid recovery and time decay.
+
+        Requires an explicit ``character_id``. Missing characters raise
+        ``LookupError`` instead of creating a default character.
+        """
         profile = await self._require_profile(character_id)
         state = await self.get_or_create_state(character_id, now=now)
         return await self.apply_decay(
@@ -235,14 +242,15 @@ class MoodService:
 
     async def list_journal(
         self,
-        character_id: str = DEFAULT_CHARACTER_ID,
+        character_id: str,
         *,
         limit: int = 50,
     ) -> list[EmotionLog]:
         """Return journal rows newest-first (``created_at`` desc, ``id`` tie-break).
 
-        ``limit`` is applied in the SQL query. Callers (API) enforce allowed
-        bounds; this helper does not re-validate.
+        Requires an explicit ``character_id`` so journal reads stay scoped to a
+        selected character. ``limit`` is applied in the SQL query. Callers (API)
+        enforce allowed bounds; this helper does not re-validate.
         """
         stmt = (
             select(EmotionLog)
