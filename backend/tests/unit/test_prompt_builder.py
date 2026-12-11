@@ -207,6 +207,17 @@ def _news_message(messages: Sequence[Mapping[str, str]]) -> Mapping[str, str]:
     return matches[0]
 
 
+def _real_news_message(messages: Sequence[Mapping[str, str]]) -> Mapping[str, str]:
+    """Real RSS news block: system message with the real-news heading."""
+    matches = [
+        m
+        for m in _system_messages(messages)
+        if "Новости (реальные, из RSS):" in m["content"]
+    ]
+    assert len(matches) == 1, "real news block must be exactly one system message"
+    return matches[0]
+
+
 def test_prompt_block_order_persona_mood_memory_stories_news_history_user() -> None:
     """Prompt blocks follow the required order before recent history and user turn."""
     history = [
@@ -532,3 +543,160 @@ def test_stories_instruction_metadata_renders_instruction_and_items() -> None:
     # Container instruction must not leak into other blocks.
     assert "Можно ненавязчиво упомянуть" not in _persona_message(messages)["content"]
     assert "Можно ненавязчиво упомянуть" not in _news_message(messages)["content"]
+
+
+def test_real_news_block_rendered_in_news_slot_with_rss_format() -> None:
+    """Real RSS news items render in the news slot using the feature-005 format."""
+    messages = build_reply_messages(
+        history=[],
+        user_message="Что нового в городе?",
+        persona=_PERSONA,
+        mood=_MOOD,
+        stories=None,
+        news=[
+            {
+                "source_name": "Калининград.Ru",
+                "published_at": "2026-05-10 09:00",
+                "title": "Открылся новый парк",
+                "summary": "В центре города открыли парк после реконструкции",
+                "original_url": "https://example.com/news/park",
+            }
+        ],
+    )
+
+    news_content = _real_news_message(messages)["content"]
+    assert news_content.startswith("Новости (реальные, из RSS):")
+    assert (
+        "- [Калининград.Ru] 2026-05-10 09:00 | Открылся новый парк — "
+        "В центре города открыли парк после реконструкции "
+        "(ссылка: https://example.com/news/park)"
+    ) in news_content
+    assert (
+        "Инструкция: это реальные новости. Можно обсуждать их или упомянуть уместно; "
+        "не выдавать за вымышленные истории персонажа."
+    ) in news_content
+    # Real news block replaces the empty reserved placeholder.
+    assert "Новости (слот, feature 005):" not in news_content
+    assert "(пока нет)" not in news_content
+
+
+def test_empty_news_slot_preserved_when_no_news() -> None:
+    """Empty news input keeps the reserved feature-005 slot placeholder."""
+    for empty_value in (None, [], "", "   "):
+        messages = build_reply_messages(
+            history=[],
+            user_message="Привет",
+            persona=_PERSONA,
+            mood=_MOOD,
+            stories=None,
+            news=empty_value,
+        )
+
+        news_content = _news_message(messages)["content"]
+        assert news_content == "Новости (слот, feature 005):\n(пока нет)"
+        # No real-news marker/instruction when there is no news.
+        assert "Новости (реальные, из RSS):" not in news_content
+        assert "не выдавать за вымышленные истории персонажа" not in news_content
+
+
+def test_stories_and_real_news_remain_separate_blocks_without_mixing() -> None:
+    """Fictional stories and real RSS news stay in separate labeled blocks."""
+    messages = build_reply_messages(
+        history=[],
+        user_message="Что обсудим?",
+        persona=_PERSONA,
+        mood=_MOOD,
+        stories=[
+            {
+                "happened_at": "2026-05-10 14:30",
+                "title": "Встреча в парке",
+                "content": "Случайно встретила старого друга и долго гуляла.",
+                "is_fiction": True,
+            }
+        ],
+        news=[
+            {
+                "source_name": "Городские вести",
+                "published_at": "2026-05-10 09:00",
+                "title": "Новая выставка в музее",
+                "summary": "Открылась выставка местных художников",
+                "original_url": "https://example.com/news/museum",
+            }
+        ],
+    )
+
+    stories_content = _stories_message(messages)["content"]
+    news_content = _real_news_message(messages)["content"]
+
+    # Stories block: fiction slot/marker only, no real-news payload.
+    assert stories_content.startswith("Сюжетные истории (слот, feature 004):")
+    assert "[вымысел]" in stories_content
+    assert "Встреча в парке" in stories_content
+    assert "Случайно встретила старого друга и долго гуляла." in stories_content
+    assert "Новости (реальные, из RSS):" not in stories_content
+    assert "Городские вести" not in stories_content
+    assert "Новая выставка в музее" not in stories_content
+    assert "https://example.com/news/museum" not in stories_content
+    assert "не выдавать за вымышленные истории персонажа" not in stories_content
+
+    # News block: real RSS marker/instruction only, no fictional story payload.
+    assert news_content.startswith("Новости (реальные, из RSS):")
+    assert "Городские вести" in news_content
+    assert "Новая выставка в музее" in news_content
+    assert "Открылась выставка местных художников" in news_content
+    assert "https://example.com/news/museum" in news_content
+    assert "не выдавать за вымышленные истории персонажа" in news_content
+    assert "Сюжетные истории (слот, feature 004):" not in news_content
+    assert "[вымысел]" not in news_content
+    assert "Встреча в парке" not in news_content
+    assert "Случайно встретила старого друга и долго гуляла." not in news_content
+
+
+def test_real_news_block_keeps_prompt_order_after_stories_slot() -> None:
+    """Real RSS news occupies the news slot after stories and before history."""
+    history = [
+        {"role": "user", "content": "старое сообщение"},
+        {"role": "character", "content": "старый ответ"},
+    ]
+    messages = build_reply_messages(
+        history=history,
+        user_message="текущее сообщение",
+        persona=_PERSONA,
+        mood=_MOOD,
+        memory_facts=["любит чай"],
+        memory_summary="Пили чай.",
+        stories=[
+            {
+                "happened_at": "2026-05-10 12:00",
+                "title": "Случай в кафе",
+                "content": "Уронила ложку и рассмеялась.",
+                "is_fiction": True,
+            }
+        ],
+        news=[
+            {
+                "source_name": "Калининград.Ru",
+                "published_at": "2026-05-10 09:00",
+                "title": "Открылся новый парк",
+                "summary": "В центре города открыли парк после реконструкции",
+                "original_url": "https://example.com/news/park",
+            }
+        ],
+        max_history_messages=10,
+    )
+
+    persona_idx = messages.index(dict(_persona_message(messages)))
+    mood_idx = messages.index(dict(_mood_message(messages)))
+    memory_idx = messages.index(dict(_memory_message(messages)))
+    stories_idx = messages.index(dict(_stories_message(messages)))
+    news_idx = messages.index(dict(_real_news_message(messages)))
+
+    assert persona_idx < mood_idx < memory_idx < stories_idx < news_idx
+
+    non_system = [m for m in messages if m["role"] != "system"]
+    assert non_system == [
+        {"role": "user", "content": "старое сообщение"},
+        {"role": "assistant", "content": "старый ответ"},
+        {"role": "user", "content": "текущее сообщение"},
+    ]
+    assert messages[news_idx + 1 :] == non_system

@@ -48,16 +48,16 @@
 
 ### Tests for User Story 1
 
-- [ ] T010 [P] [US1] Add unit tests for RSS normalization/dedupe/invalid-item handling in `backend/tests/unit/test_news_service.py` (skip items without valid original link; dedupe by source+link/hash; normalize title/summary/published_at)
-- [ ] T011 [P] [US1] Add integration test for news source CRUD + list/refresh contract in `backend/tests/integration/test_news_api.py` per `specs/005-rss-news-style-adaptation/contracts/news-api.md`
-- [ ] T012 [P] [US1] Add integration test for RSS failure safety in `backend/tests/integration/test_news_failure_safe.py` (unreachable/timeout/invalid feed does not break `POST /api/news/refresh` result for other sources, keeps cached items, and chat still works)
+- [X] T010 [P] [US1] Add unit tests for RSS normalization/dedupe/invalid-item handling in `backend/tests/unit/test_news_service.py` (skip items without valid original link; dedupe by source+link/hash; normalize title/summary/published_at)
+- [X] T011 [P] [US1] Add integration test for news source CRUD + list/refresh contract in `backend/tests/integration/test_news_api.py` per `specs/005-rss-news-style-adaptation/contracts/news-api.md`
+- [X] T012 [P] [US1] Add integration test for RSS failure safety in `backend/tests/integration/test_news_failure_safe.py` (unreachable/timeout/invalid feed does not break `POST /api/news/refresh` result for other sources, keeps cached items, and chat still works)
 
 ### Implementation for User Story 1
 
-- [ ] T013 [US1] Implement `NewsService` in `backend/app/services/news_service.py`: source CRUD helpers, async fetch with httpx timeout, feedparser parse, normalization, dedupe/upsert, per-source status/error updates (`last_fetched_at`, `last_success_at`, `last_error`), and safe no-raise-per-source refresh behavior
-- [ ] T014 [US1] Implement news API router in `backend/app/api/news.py` for `GET /api/news`, `POST /api/news/refresh`, `GET /api/news/sources`, `POST /api/news/sources`, `PATCH /api/news/sources/{source_id}`, `DELETE /api/news/sources/{source_id}` with validation/errors matching `specs/005-rss-news-style-adaptation/contracts/news-api.md`
-- [ ] T015 [US1] Integrate news prompt context in `backend/app/services/chat_service.py`: load relevant cached news best-effort and pass `news=` to `build_reply_messages(...)`; RSS/news read failures must not block message persistence or reply generation
-- [ ] T016 [US1] Add prompt-builder/news separation cases in `backend/tests/unit/test_prompt_builder.py` (real news block rendered in news slot; empty slot preserved; stories and news remain separate blocks)
+- [X] T013 [US1] Implement `NewsService` in `backend/app/services/news_service.py`: source CRUD helpers, async fetch with httpx timeout, feedparser parse, normalization, dedupe/upsert, per-source status/error updates (`last_fetched_at`, `last_success_at`, `last_error`), and safe no-raise-per-source refresh behavior
+- [X] T014 [US1] Implement news API router in `backend/app/api/news.py` for `GET /api/news`, `POST /api/news/refresh`, `GET /api/news/sources`, `POST /api/news/sources`, `PATCH /api/news/sources/{source_id}`, `DELETE /api/news/sources/{source_id}` with validation/errors matching `specs/005-rss-news-style-adaptation/contracts/news-api.md`
+- [X] T015 [US1] Integrate news prompt context in `backend/app/services/chat_service.py`: load relevant cached news best-effort and pass `news=` to `build_reply_messages(...)`; RSS/news read failures must not block message persistence or reply generation
+- [X] T016 [US1] Add prompt-builder/news separation cases in `backend/tests/unit/test_prompt_builder.py` (real news block rendered in news slot; empty slot preserved; stories and news remain separate blocks)
 
 **Checkpoint**: User Story 1 is independently functional and testable.
 

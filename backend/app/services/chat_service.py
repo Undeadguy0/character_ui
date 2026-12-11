@@ -32,6 +32,7 @@ REPLY_GENERATION_FAILED_MESSAGE = "Не удалось получить отве
 ASSESSMENT_UNAVAILABLE_MESSAGE = "Эмоциональная оценка недоступна."
 STORY_GAP_TIMEOUT_SECONDS = 10.0
 STORY_PROMPT_TIMELINE_LIMIT = 5
+NEWS_PROMPT_LIMIT = 5
 
 
 class ChatServiceError(Exception):
@@ -87,6 +88,7 @@ class ChatService:
         safe_evaluator: SafeEmotionEvaluator | None = None,
         memory_service: MemoryService | None = None,
         story_service: Any | None = None,
+        news_service: Any | None = None,
     ) -> None:
         self._session = session
         self._llm_client = llm_client
@@ -96,6 +98,7 @@ class ChatService:
             llm_client=llm_client,  # type: ignore[arg-type]
         )
         self._story_service = story_service
+        self._news_service = news_service
         # Set during reply streaming when the safe evaluator reports failure (US4).
         self.assessment_unavailable: bool = False
         self.assessment_unavailable_reason: EvaluatorFailureReason | None = None
@@ -391,6 +394,86 @@ class ChatService:
         except Exception:
             logger.exception("Failed to refresh user message after story rollback")
 
+    def _get_news_service(self) -> Any | None:
+        """Return injected NewsService or lazily construct one from the session.
+
+        Construction is local to keep news integration optional and to avoid
+        import-time coupling in callers that do not use news.
+        """
+        if self._news_service is not None:
+            return self._news_service
+
+        try:
+            from app.services.news_service import NewsService
+
+            return NewsService(session=self._session)
+        except Exception:
+            logger.exception("Failed to construct NewsService; continuing without news")
+            return None
+
+    async def _load_news_context_safe(
+        self,
+        *,
+        user_message: MessageModel,
+    ) -> list[dict[str, object]]:
+        """Load cached news for prompt context; never raise into the chat path.
+
+        RSS/news read failures must not block message persistence or reply
+        generation (feature 005 / T015). On any failure this returns an empty
+        list so the prompt builder falls back to the empty news slot.
+        """
+        news_service = self._get_news_service()
+        if news_service is None:
+            return []
+
+        try:
+            rows = await news_service.list_news(
+                character_id=DEFAULT_CHARACTER_ID,
+                limit=NEWS_PROMPT_LIMIT,
+            )
+        except Exception:
+            logger.exception(
+                "News context load failed; continuing without news "
+                "(conversation_id=%s, user_message_id=%s)",
+                user_message.conversation_id,
+                user_message.id,
+            )
+            await self._rollback_after_news_step_failure(user_message)
+            return []
+
+        items: list[dict[str, object]] = []
+        for item, source in rows:
+            items.append(
+                {
+                    "source_name": source.name if source is not None else "",
+                    "title": item.title,
+                    "summary": item.summary,
+                    "original_url": item.original_url,
+                    "published_at": item.published_at,
+                }
+            )
+        return items
+
+    async def _rollback_after_news_step_failure(
+        self,
+        user_message: MessageModel,
+    ) -> None:
+        """Rollback a dirty session after news-read failure and keep ORM usable.
+
+        A failed DB read can leave the shared async session in an aborted
+        transaction state. Rollback keeps the failure non-fatal; refreshing the
+        user message prevents stale/expired-object issues on later access.
+        """
+        try:
+            await self._session.rollback()
+        except Exception:
+            logger.exception("News step rollback failed")
+            return
+        try:
+            await self._session.refresh(user_message)
+        except Exception:
+            logger.exception("Failed to refresh user message after news rollback")
+
     async def _prepare_reply_prompt(
         self,
         user_message: MessageModel,
@@ -402,6 +485,9 @@ class ChatService:
         story_context = await self._run_story_gap_generation_safe(
             user_message=user_message,
         )
+        # Feature 005: fail-safe cached-news load before prompt assembly.
+        # RSS/news read failures must never block reply generation.
+        news_context = await self._load_news_context_safe(user_message=user_message)
 
         mood_service = self._mood_service
         safe_evaluator = self._safe_evaluator
@@ -424,6 +510,7 @@ class ChatService:
                     memory_facts=memory_context.facts,
                     memory_summary=memory_context.summary_text,
                     stories=story_context,
+                    news=news_context,
                 )
             )
 
@@ -478,6 +565,7 @@ class ChatService:
             memory_facts=memory_context.facts,
             memory_summary=memory_context.summary_text,
             stories=story_context,
+            news=news_context,
         )
 
     async def _load_persona_and_memory(
