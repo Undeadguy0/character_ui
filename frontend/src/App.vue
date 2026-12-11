@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 
 import ChatView from '@/components/chat/ChatView.vue'
 import CharacterPanel from '@/components/character/CharacterPanel.vue'
+import EmotionJournal from '@/components/character/EmotionJournal.vue'
 import AppTabs from '@/components/common/AppTabs.vue'
 import MemoryTab from '@/components/tabs/MemoryTab.vue'
 import NewsTab from '@/components/tabs/NewsTab.vue'
@@ -282,7 +283,16 @@ async function retryLoadCharacters(): Promise<void> {
           :class="{ 'character-panel-slot--mobile-hidden': !showCharacterOnMobile && !(!showChatOnMobile && !showPanelsOnMobile) }"
           aria-label="Персонаж"
         >
-          <CharacterPanel />
+          <CharacterPanel>
+            <template #journal>
+              <EmotionJournal
+                v-if="hasSelectedCharacter"
+                :entries="moodStore.journal"
+                :loading="moodStore.isLoading && moodStore.journal.length === 0"
+                :error="moodStore.journal.length === 0 ? moodStore.error : null"
+              />
+            </template>
+          </CharacterPanel>
         </section>
 
         <section
