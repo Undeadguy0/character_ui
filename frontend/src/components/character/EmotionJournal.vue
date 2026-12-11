@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import type { EmotionLogEntry, EmotionLogSourceType, MoodAxis } from '@/types/mood'
 
@@ -33,11 +33,37 @@ const props = withDefaults(
     loading?: boolean
     /** User-safe error message to display. */
     error?: string | null
+    /** Whether the journal is expanded; defaults to open. */
+    expanded?: boolean
   }>(),
   {
     entries: () => [],
     loading: false,
     error: null,
+    expanded: true,
+  },
+)
+
+const emit = defineEmits<{
+  'update:expanded': [expanded: boolean]
+}>()
+
+/** Local mirror so the journal still collapses without a parent v-model. */
+const localExpanded = ref(props.expanded)
+
+const isExpanded = computed(() => localExpanded.value)
+
+function toggleExpanded(): void {
+  const next = !localExpanded.value
+  localExpanded.value = next
+  emit('update:expanded', next)
+}
+
+// Follow the parent when it controls expansion explicitly.
+watch(
+  () => props.expanded,
+  (value) => {
+    localExpanded.value = value
   },
 )
 
@@ -128,129 +154,166 @@ function entryAriaLabel(entry: EmotionLogEntry): string {
     <header class="emotion-journal__header">
       <div class="emotion-journal__title-wrap">
         <p class="emotion-journal__eyebrow">Журнал</p>
-        <h3 class="emotion-journal__title">Дневник настроения</h3>
+        <h3 class="emotion-journal__title">
+          <button
+            type="button"
+            class="emotion-journal__toggle"
+            :aria-expanded="isExpanded"
+            :aria-pressed="isExpanded"
+            aria-controls="emotion-journal-body"
+            @click="toggleExpanded"
+          >
+            <span class="emotion-journal__toggle-chevron" aria-hidden="true">
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                :class="{ 'emotion-journal__toggle-chevron--collapsed': !isExpanded }"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </span>
+            <span>Дневник настроения</span>
+          </button>
+        </h3>
       </div>
       <p v-if="hasEntries" class="emotion-journal__count" aria-label="Количество записей">
         {{ entries.length }}
       </p>
     </header>
 
-    <p class="emotion-journal__hint">
+    <p v-if="isExpanded" class="emotion-journal__hint">
       Что повлияло на настроение: время, эмоция, изменение и причина.
     </p>
-
-    <div
-      v-if="loading && !hasEntries"
-      class="emotion-journal__loading"
-      role="status"
-      aria-live="polite"
-      aria-label="Загрузка дневника настроения"
-    >
-      <ul class="emotion-journal__skeleton-list" aria-hidden="true">
-        <li v-for="n in 3" :key="n" class="emotion-journal__skeleton-item">
-          <span class="emotion-journal__skeleton-line emotion-journal__skeleton-line--meta" />
-          <span class="emotion-journal__skeleton-line emotion-journal__skeleton-line--body" />
-          <span class="emotion-journal__skeleton-line emotion-journal__skeleton-line--reason" />
-        </li>
-      </ul>
-      <span class="sr-only">Загружаю дневник настроения…</span>
-    </div>
-
-    <p
-      v-else-if="showError"
-      class="emotion-journal__state emotion-journal__state--error"
-      role="status"
-      aria-live="polite"
-    >
-      <span class="emotion-journal__state-title">Не удалось показать дневник</span>
-      <span class="emotion-journal__state-body">{{ error }}</span>
+    <p v-else class="emotion-journal__hint emotion-journal__hint--collapsed">
+      Свернуто<template v-if="hasEntries"> · {{ entries.length }} записей</template>.
+      Нажмите, чтобы раскрыть.
     </p>
 
     <div
-      v-else-if="showEmpty"
-      class="emotion-journal__state emotion-journal__state--empty"
-      role="status"
-      aria-live="polite"
+      v-show="isExpanded"
+      id="emotion-journal-body"
+      class="emotion-journal__body"
+      :aria-hidden="!isExpanded"
     >
-      <span class="emotion-journal__state-icon" aria-hidden="true">
-        <svg
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <path d="M14 2v6h6" />
-          <path d="M16 13H8" />
-          <path d="M16 17H8" />
-          <path d="M10 9H8" />
-        </svg>
-      </span>
-      <span class="emotion-journal__state-title">Пока нет записей</span>
-      <span class="emotion-journal__state-body">
-        Когда настроение изменится, здесь появится причина и время.
-      </span>
-    </div>
-
-    <ul
-      v-else-if="showList"
-      class="emotion-journal__list"
-      aria-label="Записи дневника настроения"
-    >
-      <li
-        v-for="entry in entries"
-        :key="entry.id"
-        class="emotion-journal__item"
-        :aria-label="entryAriaLabel(entry)"
+      <div
+        v-if="loading && !hasEntries"
+        class="emotion-journal__loading"
+        role="status"
+        aria-live="polite"
+        aria-label="Загрузка дневника настроения"
       >
-        <div class="emotion-journal__row-top">
-          <time
-            class="emotion-journal__time"
-            :datetime="isoTitle(entry.created_at)"
-          >
-            <span class="sr-only">Время: </span>{{ formatTime(entry.created_at) }}
-          </time>
+        <ul class="emotion-journal__skeleton-list" aria-hidden="true">
+          <li v-for="n in 3" :key="n" class="emotion-journal__skeleton-item">
+            <span class="emotion-journal__skeleton-line emotion-journal__skeleton-line--meta" />
+            <span class="emotion-journal__skeleton-line emotion-journal__skeleton-line--body" />
+            <span class="emotion-journal__skeleton-line emotion-journal__skeleton-line--reason" />
+          </li>
+        </ul>
+        <span class="sr-only">Загружаю дневник настроения…</span>
+      </div>
 
-          <span class="emotion-journal__axis">
-            <span
-              class="emotion-journal__axis-dot"
-              :style="{ backgroundColor: axisColor(entry.axis) }"
-              aria-hidden="true"
-            />
-            <span class="emotion-journal__axis-label">
-              <span class="sr-only">Эмоция: </span>{{ axisLabel(entry.axis) }}
+      <p
+        v-else-if="showError"
+        class="emotion-journal__state emotion-journal__state--error"
+        role="status"
+        aria-live="polite"
+      >
+        <span class="emotion-journal__state-title">Не удалось показать дневник</span>
+        <span class="emotion-journal__state-body">{{ error }}</span>
+      </p>
+
+      <div
+        v-else-if="showEmpty"
+        class="emotion-journal__state emotion-journal__state--empty"
+        role="status"
+        aria-live="polite"
+      >
+        <span class="emotion-journal__state-icon" aria-hidden="true">
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <path d="M14 2v6h6" />
+            <path d="M16 13H8" />
+            <path d="M16 17H8" />
+            <path d="M10 9H8" />
+          </svg>
+        </span>
+        <span class="emotion-journal__state-title">Пока нет записей</span>
+        <span class="emotion-journal__state-body">
+          Когда настроение изменится, здесь появится причина и время.
+        </span>
+      </div>
+
+      <ul
+        v-else-if="showList"
+        class="emotion-journal__list"
+        aria-label="Записи дневника настроения"
+      >
+        <li
+          v-for="entry in entries"
+          :key="entry.id"
+          class="emotion-journal__item"
+          :aria-label="entryAriaLabel(entry)"
+        >
+          <div class="emotion-journal__row-top">
+            <time
+              class="emotion-journal__time"
+              :datetime="isoTitle(entry.created_at)"
+            >
+              <span class="sr-only">Время: </span>{{ formatTime(entry.created_at) }}
+            </time>
+
+            <span class="emotion-journal__axis">
+              <span
+                class="emotion-journal__axis-dot"
+                :style="{ backgroundColor: axisColor(entry.axis) }"
+                aria-hidden="true"
+              />
+              <span class="emotion-journal__axis-label">
+                <span class="sr-only">Эмоция: </span>{{ axisLabel(entry.axis) }}
+              </span>
             </span>
-          </span>
 
-          <span
-            class="emotion-journal__delta"
-            :class="`emotion-journal__delta--${deltaTone(entry.delta_applied)}`"
-            :aria-label="`Изменение: ${formatDelta(entry.delta_applied)}`"
-          >
-            <span class="sr-only">Изменение: </span>{{ formatDelta(entry.delta_applied) }}
-          </span>
-        </div>
+            <span
+              class="emotion-journal__delta"
+              :class="`emotion-journal__delta--${deltaTone(entry.delta_applied)}`"
+              :aria-label="`Изменение: ${formatDelta(entry.delta_applied)}`"
+            >
+              <span class="sr-only">Изменение: </span>{{ formatDelta(entry.delta_applied) }}
+            </span>
+          </div>
 
-        <p class="emotion-journal__reason">
-          <span class="emotion-journal__reason-label">Причина:</span>
-          <span class="emotion-journal__reason-text">{{ entry.reason }}</span>
-        </p>
+          <p class="emotion-journal__reason">
+            <span class="emotion-journal__reason-label">Причина:</span>
+            <span class="emotion-journal__reason-text">{{ entry.reason }}</span>
+          </p>
 
-        <div class="emotion-journal__meta">
-          <span class="emotion-journal__confidence">
-            {{ confidenceText(entry) }}
-          </span>
-          <span class="emotion-journal__meta-sep" aria-hidden="true">·</span>
-          <span class="emotion-journal__source">
-            <span class="sr-only">Источник: </span>{{ sourceContext(entry) }}
-          </span>
-        </div>
-      </li>
-    </ul>
+          <div class="emotion-journal__meta">
+            <span class="emotion-journal__confidence">
+              {{ confidenceText(entry) }}
+            </span>
+            <span class="emotion-journal__meta-sep" aria-hidden="true">·</span>
+            <span class="emotion-journal__source">
+              <span class="sr-only">Источник: </span>{{ sourceContext(entry) }}
+            </span>
+          </div>
+        </li>
+      </ul>
+    </div>
   </section>
 </template>
 
@@ -287,6 +350,48 @@ function entryAriaLabel(entry: EmotionLogEntry): string {
   margin: 0;
   font: 600 16px/22px var(--font-heading);
   color: var(--color-on-surface);
+}
+
+.emotion-journal__toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-xs, 4px);
+}
+
+.emotion-journal__toggle:hover {
+  color: var(--color-primary);
+}
+
+.emotion-journal__toggle:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+.emotion-journal__toggle-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: var(--color-on-surface-variant);
+  transition: transform var(--duration-short4, 200ms) var(--ease-standard, ease);
+}
+
+.emotion-journal__toggle-chevron--collapsed {
+  transform: rotate(-90deg);
+}
+
+.emotion-journal__hint--collapsed {
+  margin-top: 6px;
 }
 
 .emotion-journal__count {
@@ -559,6 +664,10 @@ function entryAriaLabel(entry: EmotionLogEntry): string {
 @media (prefers-reduced-motion: reduce) {
   .emotion-journal__skeleton-line {
     animation: none;
+  }
+
+  .emotion-journal__toggle-chevron {
+    transition: none;
   }
 }
 </style>
