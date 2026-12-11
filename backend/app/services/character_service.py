@@ -105,9 +105,9 @@ def _build_default_profile(
 ) -> CharacterProfile:
     """Build a new character profile with neutral/default emotion traits.
 
-    New characters start from the same neutral baseline/sensitivity/half-life
-    defaults as the seeded default character. Persona text is stored as provided
-    (empty string is allowed and means "use default prompt seed at build time").
+    New characters start from neutral baseline/sensitivity/half-life defaults.
+    Persona text is stored as provided (empty string is allowed and means
+    "use the built-in prompt seed at character build time").
     """
     # Local import keeps service import lightweight and avoids circular imports.
     from app.emotions.types import (

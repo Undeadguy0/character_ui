@@ -24,7 +24,7 @@ from app.llm.prompts import (
 from app.models.character import CharacterProfile
 from app.models.emotion_log import EmotionSourceType
 from app.models.memory import MemoryFact, MemorySubjectType
-from app.models.message import DEFAULT_CONVERSATION_ID, Message, MessageRole
+from app.models.message import Message, MessageRole
 from app.models.mood import MoodState
 from app.models.story import StoryEvent
 from app.services.mood_service import mood_vector_from_state
@@ -340,7 +340,7 @@ class StoryService:
     async def get_gap_anchor(
         self,
         *,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         exclude_message_id: str | None = None,
     ) -> datetime | None:
         """Return the latest previous user-message timestamp for a conversation.
@@ -352,6 +352,8 @@ class StoryService:
 
         Returns ``None`` when there is no previous user interaction.
         """
+        if conversation_id is None:
+            return None
         conditions = [
             Message.conversation_id == conversation_id,
             Message.role == MessageRole.USER,
@@ -400,7 +402,7 @@ class StoryService:
         self,
         *,
         character_id: str,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         gap_end_at: datetime,
         gap_start_at: datetime | None = None,
     ) -> bool:
@@ -408,8 +410,8 @@ class StoryService:
 
         Idempotency guard for story generation. A gap is considered processed when
         a ``StoryEvent`` already exists for the same character and ``gap_end_at``
-        (and ``gap_start_at`` when provided). ``conversation_id`` is accepted for
-        backward compatibility and ignored: stories are character-scoped.
+        (and ``gap_start_at`` when provided). ``conversation_id`` is accepted but
+        ignored because stories are character-scoped.
         """
         _ = conversation_id
         conditions = [
@@ -426,15 +428,15 @@ class StoryService:
         self,
         *,
         character_id: str,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         limit: int = DEFAULT_STORY_LIST_LIMIT,
     ) -> list[StoryEvent]:
         """Return stored story events in chronological timeline order.
 
         Ordering is ``happened_at ASC, created_at ASC`` as required by the
         stories timeline contract. ``limit`` is clamped to
-        ``[1, MAX_STORY_LIST_LIMIT]``. ``conversation_id`` is accepted for
-        backward compatibility and ignored: stories are character-scoped.
+        ``[1, MAX_STORY_LIST_LIMIT]``. ``conversation_id`` is accepted but
+        ignored because stories are character-scoped.
         """
         _ = conversation_id
         safe_limit = self._clamp_limit(limit)
@@ -451,7 +453,7 @@ class StoryService:
         self,
         *,
         character_id: str,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         limit: int = DEFAULT_STORY_LIST_LIMIT,
     ) -> list[StoryEvent]:
         """Alias for :meth:`list_timeline` for API-facing naming."""
@@ -465,7 +467,7 @@ class StoryService:
         self,
         *,
         character_id: str,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         limit: int = DEFAULT_STORY_LIST_LIMIT,
         now: datetime | None = None,
     ) -> dict[str, Any]:
@@ -516,7 +518,7 @@ class StoryService:
         self,
         *,
         character_id: str,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         now: datetime | None = None,
         exclude_message_id: str | None = None,
         min_gap: timedelta = DEFAULT_MEANINGFUL_GAP,
@@ -555,7 +557,7 @@ class StoryService:
         self,
         *,
         character_id: str,
-        conversation_id: str,
+        conversation_id: str | None,
         now: datetime | None,
         exclude_message_id: str | None,
         min_gap: timedelta,
@@ -972,7 +974,7 @@ class StoryService:
         self,
         *,
         character_id: str,
-        conversation_id: str,
+        conversation_id: str | None,
         profile: CharacterProfile,
         trust_level: float = DEFAULT_TRUST_LEVEL,
     ) -> _GenerationContext:
@@ -1016,7 +1018,7 @@ class StoryService:
         self,
         *,
         character_id: str,
-        conversation_id: str,
+        conversation_id: str | None,
         gap_window: StoryGapWindow,
         profile: CharacterProfile,
     ) -> list[dict[str, str]]:
@@ -1056,11 +1058,12 @@ class StoryService:
         self,
         *,
         character_id: str,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
     ) -> list[str]:
         """Return active friend names from memory facts for prompt grounding.
 
-        ``conversation_id`` is accepted for backward compatibility and ignored.
+        ``conversation_id`` is accepted but ignored because stories are
+        character-scoped.
         """
         _ = conversation_id
         stmt = (
@@ -1110,7 +1113,7 @@ class StoryService:
         candidates: Sequence[Mapping[str, Any]],
         *,
         character_id: str,
-        conversation_id: str,
+        conversation_id: str | None,
         gap_window: StoryGapWindow,
         known_friends: Sequence[str] = (),
     ) -> list[StoryEvent]:
@@ -1137,7 +1140,7 @@ class StoryService:
         candidates: Sequence[Mapping[str, Any]],
         *,
         character_id: str,
-        conversation_id: str,
+        conversation_id: str | None,
         gap_window: StoryGapWindow,
         profile: CharacterProfile,
         context: _GenerationContext,
@@ -1181,13 +1184,14 @@ class StoryService:
         candidate: Mapping[str, Any],
         *,
         character_id: str,
-        conversation_id: str = DEFAULT_CONVERSATION_ID,
+        conversation_id: str | None = None,
         gap_window: StoryGapWindow,
         known_friends: Sequence[str] = (),
     ) -> StoryEvent | None:
         """Convert one candidate dict into a valid StoryEvent or None.
 
-        ``conversation_id`` is accepted for backward compatibility and ignored.
+        ``conversation_id`` is accepted but ignored because stories are
+        character-scoped.
         """
         _ = conversation_id
         happened_at = _parse_iso_datetime(candidate.get("happened_at"))

@@ -195,7 +195,7 @@ function onCancel(): void {
           autocomplete="off"
           maxlength="120"
           required
-          placeholder="Например: Мира"
+          placeholder="Введите имя"
           :disabled="busy"
         />
         <span class="character-form__hint">Как персонажа будут звать в чате.</span>

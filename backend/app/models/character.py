@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from app.models.conversation import Conversation
     from app.models.lore_suggestion import LoreSuggestion
 
+# Legacy constant kept for migration/test compatibility; runtime code must not
+# assume a default character context.
 DEFAULT_CHARACTER_ID = "default"
 
 
@@ -30,7 +32,6 @@ class CharacterProfile(Base):
     id: Mapped[str] = mapped_column(
         String(64),
         primary_key=True,
-        default=DEFAULT_CHARACTER_ID,
     )
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     system_prompt: Mapped[str] = mapped_column(Text(), nullable=False)

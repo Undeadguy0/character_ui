@@ -31,7 +31,7 @@ const props = withDefaults(
   }>(),
   {
     isTyping: false,
-    characterName: 'Мира',
+    characterName: 'Персонаж',
   },
 )
 
@@ -70,7 +70,7 @@ const visibleMessages = computed(() => {
 const isEmpty = computed(() => props.messages.length === 0 && !showTyping.value)
 
 const emptyHint = computed(
-  () => `Напиши ${props.characterName} — она ответит и запомнит, что важно.`,
+  () => `Напишите первое сообщение — ${props.characterName} ответит и запомнит важное.`,
 )
 
 function isNewsCard(message: TimelineMessage): boolean {

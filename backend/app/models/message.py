@@ -11,6 +11,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 
+# Legacy constant kept for migration/test compatibility; runtime code must not
+# assume a default conversation context.
 DEFAULT_CONVERSATION_ID = "default"
 
 
@@ -57,7 +59,6 @@ class Message(Base):
         String(64),
         ForeignKey("conversations.id", ondelete="CASCADE"),
         nullable=False,
-        default=DEFAULT_CONVERSATION_ID,
         index=True,
     )
     role: Mapped[MessageRole] = mapped_column(

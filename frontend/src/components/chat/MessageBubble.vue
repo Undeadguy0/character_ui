@@ -27,7 +27,7 @@ const props = withDefaults(
     characterName?: string
   }>(),
   {
-    characterName: 'Мира',
+    characterName: 'Персонаж',
   },
 )
 

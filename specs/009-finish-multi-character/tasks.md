@@ -163,8 +163,8 @@
 
 ### Wave 6.2 — Dead code cleanup (parallel, after confirming replacements)
 
-- [ ] T045 [P] [US4] Remove dead default-context runtime code paths and stale comments/imports in `backend/app/models/message.py`, `backend/app/services/character_bootstrap.py`, `backend/app/api/*`, `backend/app/services/*` (keep migration-safe compatibility only where required)
-- [ ] T046 [P] [US4] Remove stale frontend default-chat assumptions/old endpoints and align copy in `frontend/src/api/chat.ts`, `frontend/src/stores/chat.ts`, `frontend/src/components/*`, `frontend/src/styles` only if needed for empty-state consistency
+- [x] T045 [P] [US4] Remove dead default-context runtime code paths and stale comments/imports in `backend/app/models/message.py`, `backend/app/services/character_bootstrap.py`, `backend/app/api/*`, `backend/app/services/*` (keep migration-safe compatibility only where required)
+- [x] T046 [P] [US4] Remove stale frontend default-chat assumptions/old endpoints and align copy in `frontend/src/api/chat.ts`, `frontend/src/stores/chat.ts`, `frontend/src/components/*`, `frontend/src/styles` only if needed for empty-state consistency
 
 ### Wave 6.3 — Quality gates and smoke (sequential)
 
