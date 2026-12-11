@@ -33,11 +33,14 @@ const props = withDefaults(
     initialCharacter?: Character | null
     busy?: boolean
     error?: string | null
+    /** Hide the built-in title block when the parent already renders one. */
+    showHeader?: boolean
   }>(),
   {
     initialCharacter: null,
     busy: false,
     error: null,
+    showHeader: true,
   },
 )
 
@@ -170,7 +173,7 @@ function onCancel(): void {
 
 <template>
   <form class="character-form" novalidate @submit.prevent="onSubmit">
-    <header class="character-form__header">
+    <header v-if="showHeader" class="character-form__header">
       <p class="character-form__eyebrow">Персонаж</p>
       <h3 class="character-form__title">{{ title }}</h3>
       <p class="character-form__subtitle">
@@ -376,10 +379,15 @@ function onCancel(): void {
   flex-direction: column;
   gap: var(--space-lg);
   padding: var(--space-lg);
-  border: 1px solid var(--color-outline-variant);
-  border-radius: var(--radius-lg);
+  padding-bottom: 0;
   background: var(--color-surface);
   color: var(--color-on-surface);
+}
+
+/* Inline usage (no dialog) still needs its own frame. */
+.character-form--framed {
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-lg);
 }
 
 .character-form__header {
@@ -431,6 +439,26 @@ function onCancel(): void {
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
+}
+
+/* Wide dialog: pair the short fields so the form does not become a long strip. */
+@media (min-width: 760px) {
+  .character-form__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .character-form__grid > .character-form__field:has(textarea),
+  .character-form__grid > .character-form__row {
+    grid-column: 1 / -1;
+  }
+
+  .character-form__row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-md);
+  }
 }
 
 .character-form__row {
@@ -576,7 +604,15 @@ function onCancel(): void {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm);
-  padding-top: var(--space-xs);
+  /* Keep save/cancel reachable while the long form scrolls. */
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: var(--space-xs) calc(-1 * var(--space-lg)) 0;
+  padding: var(--space-md) var(--space-lg);
+  padding-bottom: calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--color-divider);
+  background: var(--color-surface);
 }
 
 .character-form__button {

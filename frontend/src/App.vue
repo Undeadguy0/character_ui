@@ -10,7 +10,7 @@ import NewsTab from '@/components/tabs/NewsTab.vue'
 import StyleTab from '@/components/tabs/StyleTab.vue'
 import SettingsTab from '@/components/tabs/SettingsTab.vue'
 import CharacterList from '@/components/characters/CharacterList.vue'
-import CharacterForm from '@/components/characters/CharacterForm.vue'
+import CharacterFormDialog from '@/components/characters/CharacterFormDialog.vue'
 import LoreSuggestionsPanel from '@/components/characters/LoreSuggestionsPanel.vue'
 import { createCharacter, deleteCharacter, updateCharacter } from '@/api/characters'
 import { getSafeErrorMessage } from '@/api/client'
@@ -312,17 +312,6 @@ async function retryLoadCharacters(): Promise<void> {
                   {{ actionError }}
                 </p>
 
-                <CharacterForm
-                  v-if="characterFormMode"
-                  class="characters-screen__form"
-                  :mode="characterFormMode"
-                  :initial-character="editingCharacter"
-                  :busy="formBusy"
-                  :error="formError"
-                  @submit="handleCharacterSubmit"
-                  @cancel="closeCharacterForm"
-                />
-
                 <CharacterList
                   :characters="charactersStore.characters"
                   :selected-character-id="selectedCharacterId"
@@ -395,6 +384,16 @@ async function retryLoadCharacters(): Promise<void> {
         </section>
       </aside>
     </main>
+
+    <CharacterFormDialog
+      v-if="characterFormMode"
+      :mode="characterFormMode"
+      :initial-character="editingCharacter"
+      :busy="formBusy"
+      :error="formError"
+      @submit="handleCharacterSubmit"
+      @close="closeCharacterForm"
+    />
   </div>
 </template>
 
@@ -766,13 +765,6 @@ async function retryLoadCharacters(): Promise<void> {
   gap: var(--space-lg);
   padding: var(--space-lg);
   min-width: 0;
-}
-
-.characters-screen__form {
-  padding: var(--space-lg);
-  border: 1px solid var(--color-outline-variant);
-  border-radius: var(--radius-md);
-  background: var(--color-surface2);
 }
 
 .characters-screen__error {
