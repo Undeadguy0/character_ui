@@ -117,19 +117,19 @@ description: "Task list for Web Interface feature implementation"
 
 ### Wave 4.1 (parallel)
 
-- [ ] T028 [P] [US2] Implement mood store loading/refresh logic in `frontend/src/stores/mood.ts` (fetch `/api/mood` and `/api/mood/journal`, handle loading/empty/error, newest-first journal)
-- [ ] T029 [P] [US2] Create character panel mood summary component in `frontend/src/components/character/CharacterPanel.vue` (current mood label/summary, refresh-safe rendering, Russian UI text)
-- [ ] T030 [P] [US2] Create emotional-background progress bars component in `frontend/src/components/character/MoodBars.vue` (6 axes joy/anger/sadness/fear/interest/trust, progress-bar visualization, show/hide control)
+- [X] T028 [P] [US2] Implement mood store loading/refresh logic in `frontend/src/stores/mood.ts` (fetch `/api/mood` and `/api/mood/journal`, handle loading/empty/error, newest-first journal)
+- [X] T029 [P] [US2] Create character panel mood summary component in `frontend/src/components/character/CharacterPanel.vue` (current mood label/summary, refresh-safe rendering, Russian UI text)
+- [X] T030 [P] [US2] Create emotional-background progress bars component in `frontend/src/components/character/MoodBars.vue` (6 axes joy/anger/sadness/fear/interest/trust, progress-bar visualization, show/hide control)
 
 ### Wave 4.2 (parallel after 4.1)
 
-- [ ] T031 [P] [US2] Create mood journal component in `frontend/src/components/character/EmotionJournal.vue` (time, axis, delta, reason, confidence/source context; empty state)
-- [ ] T032 [US2] Integrate mood panel into app shell with hide/show emotional background state in `frontend/src/App.vue` and `frontend/src/components/character/CharacterPanel.vue` (hidden state does not block chat; mobile-accessible toggle)
+- [X] T031 [P] [US2] Create mood journal component in `frontend/src/components/character/EmotionJournal.vue` (time, axis, delta, reason, confidence/source context; empty state)
+- [X] T032 [US2] Integrate mood panel into app shell with hide/show emotional background state in `frontend/src/App.vue` and `frontend/src/components/character/CharacterPanel.vue` (hidden state does not block chat; mobile-accessible toggle)
 
 ### Wave 4.3 (parallel after 4.2)
 
-- [ ] T033 [P] [US2] Add Vitest coverage for mood panel/journal visibility and hide-show behavior in `frontend/src/components/character/CharacterPanel.test.ts`
-- [ ] T034 [US2] Refresh mood state after chat completion/evaluation events in `frontend/src/stores/chat.ts` and `frontend/src/stores/mood.ts` (journal/mood stay consistent after new reply)
+- [X] T033 [P] [US2] Add Vitest coverage for mood panel/journal visibility and hide-show behavior in `frontend/src/components/character/CharacterPanel.test.ts`
+- [X] T034 [US2] Refresh mood state after chat completion/evaluation events in `frontend/src/stores/chat.ts` and `frontend/src/stores/mood.ts` (journal/mood stay consistent after new reply)
 
 **Checkpoint**: US2 works independently; mood is visible and explainable.
 

@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 
 import ChatView from '@/components/chat/ChatView.vue'
+import CharacterPanel from '@/components/character/CharacterPanel.vue'
 import AppTabs from '@/components/common/AppTabs.vue'
+import { useMoodStore } from '@/stores/mood'
 
 interface AppTabItem {
   id: string
@@ -12,6 +14,14 @@ interface AppTabItem {
 
 const mobileTab = ref('chat')
 const panelTab = ref('memory')
+
+const moodStore = useMoodStore()
+
+onMounted(() => {
+  void moodStore.refresh().catch(() => {
+    // Store exposes the error state; the shell keeps chat usable.
+  })
+})
 
 const mobileTabs: AppTabItem[] = [
   { id: 'chat', label: 'Чат' },
@@ -118,22 +128,7 @@ function selectMobileTab(id: string): void {
           :class="{ 'character-panel-slot--mobile-hidden': !showCharacterOnMobile && !(!showChatOnMobile && !showPanelsOnMobile) }"
           aria-label="Персонаж"
         >
-          <slot name="character-panel">
-            <div class="panel-placeholder">
-              <p class="panel-placeholder__eyebrow">Персонаж</p>
-              <h2 class="panel-placeholder__title">Мира</h2>
-              <p class="panel-placeholder__text">
-                Здесь появится портрет, настроение и эмоциональный фон.
-              </p>
-              <div class="panel-placeholder__summary" aria-hidden="true">
-                <div class="panel-placeholder__avatar">М</div>
-                <div class="panel-placeholder__meta">
-                  <p class="panel-placeholder__name">Спокойная радость</p>
-                  <p class="panel-placeholder__note">панель персонажа подключится на следующем шаге</p>
-                </div>
-              </div>
-            </div>
-          </slot>
+          <CharacterPanel />
         </section>
 
         <section

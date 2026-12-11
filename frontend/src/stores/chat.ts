@@ -4,6 +4,7 @@ import { defineStore } from 'pinia'
 import { listMessages, openReplyStream, retryReply, sendMessage as postMessage } from '@/api/chat'
 import { ApiError } from '@/api/client'
 import { submitStyleFeedback } from '@/api/style'
+import { useMoodStore } from '@/stores/mood'
 import type {
   ErrorObject,
   Message,
@@ -189,6 +190,19 @@ export const useChatStore = defineStore('chat', () => {
 
   function dismissNotice(): void {
     noticeMessage.value = null
+  }
+
+  /**
+   * Refresh mood/journal after chat completion or evaluation-related events.
+   * Runs in background so chat UI is not blocked or broken by mood refresh errors.
+   */
+  function refreshMoodAfterChatEvent(): void {
+    try {
+      const moodStore = useMoodStore()
+      void moodStore.refreshSilently()
+    } catch {
+      // Pinia may not be active in isolated contexts; ignore to preserve chat behavior.
+    }
   }
 
   function reset(): void {
@@ -454,6 +468,8 @@ export const useChatStore = defineStore('chat', () => {
     activeUserMessageId = null
     closeStream()
     resetInFlightFlags()
+    // Reply completion means evaluation may have produced mood/journal updates.
+    refreshMoodAfterChatEvent()
   }
 
   function handleReplyFailed(payload: ReplyFailedPayload): void {
@@ -476,6 +492,9 @@ export const useChatStore = defineStore('chat', () => {
       return
     }
     noticeMessage.value = payload.message
+    // Evaluation event (unavailable) still signals end of evaluation attempt; refresh
+    // keeps mood/journal consistent with server state.
+    refreshMoodAfterChatEvent()
   }
 
   function handleStreamDisconnect(): void {
