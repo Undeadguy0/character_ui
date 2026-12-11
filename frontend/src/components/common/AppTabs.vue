@@ -57,6 +57,7 @@ function selectTab(tab: AppTabItem): void {
         :class="{ 'app-tabs__panel--active': modelValue === tab.id }"
         :aria-labelledby="`tab-${tab.id}`"
         :hidden="modelValue !== tab.id"
+        :tabindex="modelValue === tab.id ? 0 : -1"
       >
         <slot :name="tab.id" :tab="tab" :active="modelValue === tab.id">
           <slot name="panel" :tab="tab" :active="modelValue === tab.id">

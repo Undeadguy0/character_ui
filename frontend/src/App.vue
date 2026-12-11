@@ -4,6 +4,9 @@ import { computed, onMounted, ref } from 'vue'
 import ChatView from '@/components/chat/ChatView.vue'
 import CharacterPanel from '@/components/character/CharacterPanel.vue'
 import AppTabs from '@/components/common/AppTabs.vue'
+import MemoryTab from '@/components/tabs/MemoryTab.vue'
+import NewsTab from '@/components/tabs/NewsTab.vue'
+import StyleTab from '@/components/tabs/StyleTab.vue'
 import { useMoodStore } from '@/stores/mood'
 
 interface AppTabItem {
@@ -144,37 +147,19 @@ function selectMobileTab(id: string): void {
           >
             <template #memory>
               <slot name="memory-tab">
-                <div class="panel-placeholder panel-placeholder--tab">
-                  <p class="panel-placeholder__eyebrow">Память</p>
-                  <h2 class="panel-placeholder__title">Факты о вас</h2>
-                  <p class="panel-placeholder__text">
-                    Список сохранённых фактов и управление ими появятся в этом разделе.
-                  </p>
-                </div>
+                <MemoryTab />
               </slot>
             </template>
 
             <template #news>
               <slot name="news-tab">
-                <div class="panel-placeholder panel-placeholder--tab">
-                  <p class="panel-placeholder__eyebrow">Новости</p>
-                  <h2 class="panel-placeholder__title">Лента города</h2>
-                  <p class="panel-placeholder__text">
-                    Реальные новости и ссылки на источники появятся в этом разделе.
-                  </p>
-                </div>
+                <NewsTab />
               </slot>
             </template>
 
             <template #style>
               <slot name="style-tab">
-                <div class="panel-placeholder panel-placeholder--tab">
-                  <p class="panel-placeholder__eyebrow">Стиль</p>
-                  <h2 class="panel-placeholder__title">Как Мира отвечает</h2>
-                  <p class="panel-placeholder__text">
-                    Параметры стиля, история изменений и сброс появятся в этом разделе.
-                  </p>
-                </div>
+                <StyleTab />
               </slot>
             </template>
 

@@ -143,20 +143,20 @@ description: "Task list for Web Interface feature implementation"
 
 ### Wave 5.1 — Stores (parallel)
 
-- [ ] T035 [P] [US3] Implement memory store actions in `frontend/src/stores/memory.ts` (list facts, delete fact, optimistic removal with rollback on error, empty/error states)
-- [ ] T036 [P] [US3] Implement news store actions in `frontend/src/stores/news.ts` (list sources/items, refresh, source CRUD hooks for settings reuse, clear error handling)
-- [ ] T037 [P] [US3] Implement style store actions in `frontend/src/stores/style.ts` (load profile/history, apply feedback result refresh, reset style, empty/error states)
+- [X] T035 [P] [US3] Implement memory store actions in `frontend/src/stores/memory.ts` (list facts, delete fact, optimistic removal with rollback on error, empty/error states)
+- [X] T036 [P] [US3] Implement news store actions in `frontend/src/stores/news.ts` (list sources/items, refresh, source CRUD hooks for settings reuse, clear error handling)
+- [X] T037 [P] [US3] Implement style store actions in `frontend/src/stores/style.ts` (load profile/history, apply feedback result refresh, reset style, empty/error states)
 
 ### Wave 5.2 — Tab components (parallel, different files)
 
-- [ ] T038 [P] [US3] Implement Memory tab UI in `frontend/src/components/tabs/MemoryTab.vue` (fact list, readable metadata, delete action, empty state "пока нет фактов")
-- [ ] T039 [P] [US3] Implement News tab UI in `frontend/src/components/tabs/NewsTab.vue` (real news list, source name/date, original-source link, refresh action, explicit separation from fiction)
-- [ ] T040 [P] [US3] Implement Style tab UI in `frontend/src/components/tabs/StyleTab.vue` (current parameters, history showing what changed and why, reset button with confirmation/result state)
+- [X] T038 [P] [US3] Implement Memory tab UI in `frontend/src/components/tabs/MemoryTab.vue` (fact list, readable metadata, delete action, empty state "пока нет фактов")
+- [X] T039 [P] [US3] Implement News tab UI in `frontend/src/components/tabs/NewsTab.vue` (real news list, source name/date, original-source link, refresh action, explicit separation from fiction)
+- [X] T040 [P] [US3] Implement Style tab UI in `frontend/src/components/tabs/StyleTab.vue` (current parameters, history showing what changed and why, reset button with confirmation/result state)
 
 ### Wave 5.3 — Wiring and tests (parallel)
 
-- [ ] T041 [US3] Wire tabs into `frontend/src/components/common/AppTabs.vue` and `frontend/src/App.vue` (Memory/Новости/Стиль tabs, mobile/desktop navigation, preserve selected tab state)
-- [ ] T042 [P] [US3] Add Vitest coverage for Memory/Style tab critical actions in `frontend/src/components/tabs/MemoryTab.test.ts` and `frontend/src/components/tabs/StyleTab.test.ts` (delete fact, empty state, reset style, history reason visible)
+- [X] T041 [US3] Wire tabs into `frontend/src/components/common/AppTabs.vue` and `frontend/src/App.vue` (Memory/Новости/Стиль tabs, mobile/desktop navigation, preserve selected tab state)
+- [X] T042 [P] [US3] Add Vitest coverage for Memory/Style tab critical actions in `frontend/src/components/tabs/MemoryTab.test.ts` and `frontend/src/components/tabs/StyleTab.test.ts` (delete fact, empty state, reset style, history reason visible)
 
 **Checkpoint**: US3 works independently; memory/news/style are transparent and controllable.
 
