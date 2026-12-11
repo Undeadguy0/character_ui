@@ -242,7 +242,7 @@ def _assert_history_event_shape(event: dict[str, Any]) -> None:
 async def test_get_style_returns_profile_with_corridor_fields(
     client: AsyncClient,
 ) -> None:
-    """GET /api/characters/{id}/style returns current style profile with corridor metadata."""
+    """GET /api/characters/{id}/style returns style profile with corridor metadata."""
     character_id = await _create_character_only(client)
     response = await client.get(_style_url(character_id))
 
@@ -255,7 +255,7 @@ async def test_post_style_feedback_up_applies_change_and_records_history(
     client: AsyncClient,
     fake_llm: FakeLLMClient,
 ) -> None:
-    """POST /api/characters/{id}/style/feedback accepts thumbs up for a real character message."""
+    """POST .../style/feedback accepts thumbs up for a real character message."""
     ids = await _create_character_message(client, fake_llm=fake_llm)
     character_id = ids["character_id"]
     character_message_id = ids["character_message_id"]
@@ -314,7 +314,7 @@ async def test_post_style_feedback_down_is_accepted(
     client: AsyncClient,
     fake_llm: FakeLLMClient,
 ) -> None:
-    """POST /api/characters/{id}/style/feedback accepts thumbs down for a character message."""
+    """POST .../style/feedback accepts thumbs down for a character message."""
     ids = await _create_character_message(
         client,
         fake_llm=fake_llm,
@@ -349,7 +349,7 @@ async def test_post_style_feedback_down_is_accepted(
 async def test_post_style_feedback_unknown_message_returns_404(
     client: AsyncClient,
 ) -> None:
-    """POST /api/characters/{id}/style/feedback returns 404 for an unknown message id."""
+    """POST .../style/feedback returns 404 for an unknown message id."""
     character_id = await _create_character_only(client)
     response = await client.post(
         _style_url(character_id, "/feedback"),
@@ -363,7 +363,7 @@ async def test_post_style_feedback_non_character_message_returns_404(
     client: AsyncClient,
     fake_llm: FakeLLMClient,
 ) -> None:
-    """POST /api/characters/{id}/style/feedback rejects a user message (not a character response)."""
+    """POST .../style/feedback rejects a user message (not a character reply)."""
     ids = await _create_character_message(client, fake_llm=fake_llm)
 
     response = await client.post(
@@ -378,7 +378,7 @@ async def test_post_style_feedback_invalid_value_returns_422(
     client: AsyncClient,
     fake_llm: FakeLLMClient,
 ) -> None:
-    """POST /api/characters/{id}/style/feedback returns 422 for an invalid feedback value."""
+    """POST .../style/feedback returns 422 for an invalid feedback value."""
     ids = await _create_character_message(client, fake_llm=fake_llm)
 
     response = await client.post(
@@ -392,7 +392,7 @@ async def test_post_style_feedback_invalid_value_returns_422(
 async def test_post_style_request_applies_changes_and_records_auditable_history(
     client: AsyncClient,
 ) -> None:
-    """POST /api/characters/{id}/style/requests applies supported explicit style request."""
+    """POST .../style/requests applies a supported explicit style request."""
     character_id = await _create_character_only(client)
     request_text = "Пожалуйста, отвечай короче и без шуток"
 
@@ -534,7 +534,9 @@ async def test_style_history_is_newest_first_and_reflects_feedback_and_requests(
     assert request_response.status_code == 200
     assert request_response.json()["accepted"] is True
 
-    history_response = await client.get(_style_url(character_id, "/history"), params={"limit": 50})
+    history_response = await client.get(
+        _style_url(character_id, "/history"), params={"limit": 50}
+    )
     assert history_response.status_code == 200
     history = history_response.json()
     assert set(history.keys()) == {"items", "total"}

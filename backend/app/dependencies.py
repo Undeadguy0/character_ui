@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Callable
 from typing import TYPE_CHECKING, Annotated
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 if TYPE_CHECKING:
@@ -36,7 +36,8 @@ from app.evaluator.base import EvaluationResult
 from app.evaluator.factory import build_evaluator
 from app.evaluator.fallback import SafeEmotionEvaluator, wrap_evaluator
 from app.llm.client import LLMClient
-from app.services.character_service import CharacterService
+from app.models.character import CharacterProfile
+from app.services.character_service import CharacterNotFoundError, CharacterService
 from app.services.chat_service import ChatService
 from app.services.conversation_service import ConversationService
 from app.services.memory_service import MemoryService
@@ -51,6 +52,7 @@ ApplyEvaluationFn = Callable[
 __all__ = [
     "ApplyEvaluationDep",
     "ApplyEvaluationFn",
+    "CharacterByIdDep",
     "CharacterServiceDep",
     "ChatServiceDep",
     "ConversationServiceDep",
@@ -65,6 +67,7 @@ __all__ = [
     "StoryServiceDep",
     "StyleServiceDep",
     "get_apply_evaluation",
+    "get_character_or_404",
     "get_character_service",
     "get_chat_service",
     "get_conversation_service",
@@ -172,6 +175,24 @@ def get_character_service(
     return CharacterService(session=session)
 
 
+async def get_character_or_404(
+    character_id: str,
+    character_service: Annotated[CharacterService, Depends(get_character_service)],
+) -> CharacterProfile:
+    """Load a character by id or fail with 404.
+
+    Intended for character-scoped routers. This never creates a default
+    character and does not fall back to any implicit context.
+    """
+    try:
+        return await character_service.get_character(character_id)
+    except CharacterNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Character not found",
+        ) from exc
+
+
 def get_conversation_service(
     session: Annotated[AsyncSession, Depends(get_db)],
 ) -> ConversationService:
@@ -219,6 +240,7 @@ StoryServiceDep = Annotated[StoryService, Depends(get_story_service)]
 StyleServiceDep = Annotated[StyleService, Depends(get_style_service)]
 SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
 CharacterServiceDep = Annotated[CharacterService, Depends(get_character_service)]
+CharacterByIdDep = Annotated[CharacterProfile, Depends(get_character_or_404)]
 ConversationServiceDep = Annotated[
     ConversationService, Depends(get_conversation_service)
 ]

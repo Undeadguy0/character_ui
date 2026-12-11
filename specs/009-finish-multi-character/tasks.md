@@ -40,13 +40,13 @@
 
 ### Wave 2.1 (parallel)
 
-- [ ] T004 [P] Add reusable character-existence/404 helper for character-scoped routers in `backend/app/dependencies.py` (or `backend/app/api/_context.py`) returning not-found when character missing; MUST NOT create default character
-- [ ] T005 [P] Add/confirm lore suggestion Pydantic schemas (create response, list response, accept/reject response, error detail shape for `no_suggestions`/generation failure) in `backend/app/schemas/lore_suggestion.py`
-- [ ] T006 [P] Add frontend lore suggestion types aligned to 009 contract in `frontend/src/types/loreSuggestion.ts`
+- [x] T004 [P] Add reusable character-existence/404 helper for character-scoped routers in `backend/app/dependencies.py` (or `backend/app/api/_context.py`) returning not-found when character missing; MUST NOT create default character
+- [x] T005 [P] Add/confirm lore suggestion Pydantic schemas (create response, list response, accept/reject response, error detail shape for `no_suggestions`/generation failure) in `backend/app/schemas/lore_suggestion.py`
+- [x] T006 [P] Add frontend lore suggestion types aligned to 009 contract in `frontend/src/types/loreSuggestion.ts`
 
 ### Wave 2.2 (sequential, small)
 
-- [ ] T007 Wire new shared helpers/exports for backend routers in `backend/app/dependencies.py` and `backend/app/schemas/__init__.py` (only if needed by imports)
+- [x] T007 Wire new shared helpers/exports for backend routers in `backend/app/dependencies.py` and `backend/app/schemas/__init__.py` (only if needed by imports)
 
 **Checkpoint**: Shared context/typing primitives ready; US1 and US3 can proceed in parallel.
 

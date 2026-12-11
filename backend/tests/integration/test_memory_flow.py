@@ -255,7 +255,9 @@ async def _list_conversation_summaries(
 ) -> list[ConversationSummary]:
     """Load conversation summaries from DB (test assertion helper)."""
     async with session_factory() as session:
-        stmt = select(ConversationSummary).order_by(ConversationSummary.created_at.asc())
+        stmt = select(ConversationSummary).order_by(
+            ConversationSummary.created_at.asc()
+        )
         if character_id is not None:
             stmt = stmt.where(ConversationSummary.character_id == character_id)
         result = await session.scalars(stmt)
@@ -544,7 +546,10 @@ async def test_memory_api_list_and_delete_returns_contract_items_and_404(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """T025/US3: character-scoped memory list/delete contract (204/404)."""
-    character_id, _conversation_id = await _bootstrap_conversation_for_default_character(
+    (
+        character_id,
+        _conversation_id,
+    ) = await _bootstrap_conversation_for_default_character(
         client,
         session_factory,
     )
@@ -701,7 +706,7 @@ async def test_memory_visible_across_chats_of_same_character(
     fake_llm: FakeLLMClient,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    """T025/US3: memory is character-scope and visible across chats of same character."""
+    """T025/US3: memory is character-scoped across chats of same character."""
     character_id, conversation_a_id = await _create_character_with_conversation(
         client,
         name="Алиса",

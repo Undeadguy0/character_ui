@@ -13,15 +13,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from httpx import AsyncClient
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
 from app.models.emotion_log import EmotionAxis, EmotionLog, EmotionSourceType
 from app.models.mood import MoodState
 from app.models.news import NewsItem, NewsSource
 from app.models.story import StoryEvent
 from app.models.style import StyleChangeEvent, StyleProfile
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 def _utcnow() -> datetime:

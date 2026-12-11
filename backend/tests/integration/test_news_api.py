@@ -606,8 +606,12 @@ async def test_news_sources_and_items_are_isolated_between_characters(
                 headers={"Content-Type": "application/rss+xml"},
             )
         )
-        assert (await client.post(_refresh_url("char-news-a"), json={})).status_code == 200
-        assert (await client.post(_refresh_url("char-news-b"), json={})).status_code == 200
+        assert (
+            await client.post(_refresh_url("char-news-a"), json={})
+        ).status_code == 200
+        assert (
+            await client.post(_refresh_url("char-news-b"), json={})
+        ).status_code == 200
 
     sources_a = (await client.get(_sources_url("char-news-a"))).json()["items"]
     sources_b = (await client.get(_sources_url("char-news-b"))).json()["items"]

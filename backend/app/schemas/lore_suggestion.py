@@ -10,6 +10,32 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.schemas.character import Character
 
 LoreSuggestionStatus = Literal["pending", "accepted", "rejected"]
+LoreSuggestionErrorCode = Literal["no_suggestions", "generation_failed"]
+
+LORE_SUGGESTION_NO_SUGGESTIONS: Literal["no_suggestions"] = "no_suggestions"
+LORE_SUGGESTION_GENERATION_FAILED: Literal["generation_failed"] = "generation_failed"
+
+LORE_SUGGESTION_WHITELIST_FIELDS = (
+    "name",
+    "system_prompt",
+    "backstory",
+    "lore",
+    "city",
+    "country",
+)
+
+
+class LoreSuggestionFields(BaseModel):
+    """Whitelisted character fields that a lore suggestion may propose."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    system_prompt: str | None = None
+    backstory: str | None = None
+    lore: str | None = None
+    city: str | None = None
+    country: str | None = None
 
 
 class LoreSuggestion(BaseModel):
@@ -30,7 +56,11 @@ class LoreSuggestion(BaseModel):
 
 
 class CreateLoreSuggestionRequest(BaseModel):
-    """Request body for POST /api/characters/{character_id}/lore-suggestions."""
+    """Request body for POST /api/characters/{character_id}/lore-suggestions.
+
+    The generate endpoint accepts no required body per contract; this schema is
+    kept for optional generation hints and backward-compatible parsing.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -42,7 +72,7 @@ class CreateLoreSuggestionRequest(BaseModel):
 
 
 class LoreSuggestionResponse(BaseModel):
-    """Wrapper returned for a single lore suggestion."""
+    """Wrapper returned for a single lore suggestion (create/get)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -64,3 +94,12 @@ class LoreSuggestionListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     items: list[LoreSuggestion]
+
+
+class LoreSuggestionErrorDetail(BaseModel):
+    """Error detail payload for lore suggestion generation failures."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: LoreSuggestionErrorCode
+    message: str
