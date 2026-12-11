@@ -32,9 +32,12 @@ cach_factories_testcase/
 │       ├── models/                  # ORM-модели (SQLite)
 │       │   ├── character.py         # CharacterProfile: биография, привычки, друзья,
 │       │   │                        #   манера речи, город/страна, B_i/s_i/h_i (ручные)
-│       │   ├── mood.py              # MoodState: E_i по 6 осям + updated_at
+│       │   ├── character_friend.py  # CharacterFriend: имя, отношения, заметки
+│       │   ├── conversation.py      # Conversation: чат пользователя с одним персонажем
+│       │   ├── lore_suggestion.py   # LoreSuggestion: предложенные правки lore + аудит
+│       │   ├── mood.py              # MoodState: E_i по 6 осям + updated_at (по персонажу)
 │       │   ├── message.py           # Message: роль, тип (user|character|news_card|system),
-│       │   │                        #   текст, meta, статус, created_at
+│       │   │                        #   текст, meta, статус, created_at, conversation_id
 │       │   ├── memory.py            # MemoryFact: subject(user/character/friend),
 │       │   │                        #   content, importance, source, created_at, is_active
 │       │   ├── story.py             # StoryEvent: таймлайн, is_fiction=true, участники,
@@ -43,13 +46,15 @@ cach_factories_testcase/
 │       │   │                        #   (user_message|character_message|life_event|news_reaction|system), confidence, created_at
 │       │   ├── style.py             # StyleProfile: initiative/length/formality/humor/topics,
 │       │   │                        #   коридоры min/max, аудит изменений
-│       │   ├── news.py              # NewsCache: source, url, title, summary,
-│       │   │                        #   published_at, fetched_at, content_hash
+│       │   ├── news.py              # NewsSource/NewsItem: источник, url, title, summary,
+│       │   │                        #   published_at, fetched_at, content_hash (по персонажу)
 │       │   └── settings.py          # AppSettings: LLM/RSS/evaluator конфиг (секреты не храним)
 │       │
 │       ├── schemas/                 # Pydantic-схемы API и внутренних контрактов
-│       │   ├── chat.py              # запрос сообщения, SSE-события, retry
-│       │   ├── character.py
+│       │   ├── chat.py              # сообщения, SSE-события, retry
+│       │   ├── character.py         # персонаж, друзья, CRUD
+│       │   ├── conversation.py      # чаты персонажа
+│       │   ├── lore_suggestion.py   # предложения lore, статусы, коды ошибок
 │       │   ├── mood.py
 │       │   ├── memory.py
 │       │   ├── story.py
@@ -59,17 +64,21 @@ cach_factories_testcase/
 │       │   └── settings.py
 │       │
 │       ├── api/                     # HTTP-роутеры (тонкие, вызывают services)
-│       │   ├── chat.py              # POST /api/chat/messages (сохранить до LLM),
-│       │   │                        #   SSE-стрим ответа, POST /api/chat/retry
-│       │   ├── character.py         # GET/PATCH профиль персонажа (ручное редактирование)
-│       │   ├── mood.py              # GET текущее настроение, GET журнал эмоций
-│       │   ├── memory.py            # GET факты, DELETE факт
-│       │   ├── stories.py           # GET таймлайн, POST генерация событий "между разговорами"
-│       │   ├── news.py              # GET кэш новостей, POST refresh RSS
-│       │   ├── style.py             # GET стиль, POST feedback (👍/👎/просьба), POST reset
-│       │   └── settings.py          # GET/PUT настройки; POST /settings/evaluator/test
+│       │   ├── characters.py        # /api/characters: CRUD персонажей и друзей
+│       │   ├── conversations.py     # /api/characters/{id}/conversations,
+│       │   │                        #   /api/conversations/{id}/messages + SSE/retry
+│       │   ├── lore_suggestions.py  # /api/characters/{id}/lore-suggestions (+ accept/reject)
+│       │   ├── mood.py              # /api/characters/{id}/mood, /mood/journal
+│       │   ├── memory.py            # /api/characters/{id}/memory/facts (GET/DELETE)
+│       │   ├── stories.py           # /api/characters/{id}/stories, /stories/generate
+│       │   ├── news.py              # /api/characters/{id}/news (+ sources, refresh)
+│       │   ├── style.py             # /api/characters/{id}/style (+ feedback/reset/history)
+│       │   └── settings.py          # GET/PUT /api/settings (глобальные)
 │       │
 │       ├── services/                # бизнес-логика / оркестрация
+│       │   ├── character_service.py # CRUD персонажа, каскадное удаление, друзья
+│       │   ├── conversation_service.py # CRUD чатов и сообщений
+│       │   ├── lore_suggestion_service.py # генерация/accept/reject lore, аудит
 │       │   ├── chat_service.py      # persist user msg -> decay mood -> evaluate mood ->
 │       │   │                        #   build prompt -> stream LLM -> persist answer ->
 │       │   │                        #   extract memory / maybe update style
@@ -89,11 +98,9 @@ cach_factories_testcase/
 │       ├── evaluator/               # заменяемый оценщик эмоций
 │       │   ├── base.py              # Protocol: evaluate(EvaluationInput) -> EvaluationResult
 │       │   ├── factory.py           # сборка реализации по конфигу
-│       │   ├── jev_client.py        # пресет Jev (по умолчанию)
+│       │   ├── jev_client.py        # пресет Jev (по умолчанию; System One — фича 007)
 │       │   ├── http_json.py         # generic HTTP JSON evaluator (body_template + mapping)
-│       │   ├── llm_evaluator.py     # OpenAI-compatible LLM -> JSON -> нормализация
-│       │   ├── fallback.py          # neutral / rule_based fallback
-│       │   └── response_mapper.py   # JSON-path, axis_map, scale, clamp, валидация
+│       │   └── fallback.py          # neutral / rule_based fallback
 │       │
 │       ├── llm/
 │       │   ├── client.py            # обёртка над openai SDK (base_url, model, streaming)
@@ -111,14 +118,19 @@ cach_factories_testcase/
 │       │   ├── test_emotion_formulas.py # w(c), d_eff, насыщение, затухание, clamp [0,1]
 │       │   ├── test_emotion_engine.py   # применение дельт, журнал, suppression, no-op при сбое
 │       │   ├── test_evaluator_mapping.py# axis_map, scale, JSON-path, невалидный ответ
-│       │   ├── test_prompt_builder.py   # 3 слоя отдельными блоками
+│       │   ├── test_prompt_builder.py   # 3 слоя отдельными блоками + мета персонажа
+│       │   ├── test_lore_suggestion_service.py # whitelist, accept/reject, no-row при сбое
 │       │   ├── test_style_service.py    # коридоры, B_i не меняется, reset
 │       │   └── test_news_service.py     # RSS parse/кэш, отделение от вымышленных историй
 │       └── integration/
-│           ├── test_chat_persist_before_llm.py # user message сохранён до вызова LLM
-│           ├── test_chat_sse.py                # стриминг, ошибка, retry
-│           ├── test_evaluator_failure.py       # сбой оценщика -> настроение не меняется, ответ есть
-│           └── test_memory_flow.py             # извлечение факта, показ, удаление, учёт в новом диалоге
+│           ├── test_characters_api.py           # CRUD персонажей, каскад, нулевое состояние
+│           ├── test_conversations_api.py        # чаты и сообщения персонажа
+│           ├── test_character_data_isolation.py # изоляция mood/stories/news/style
+│           ├── test_lore_suggestions_api.py     # генерация, accept/reject, безопасный сбой
+│           ├── test_chat_persist_before_llm.py  # user message сохранён до вызова LLM
+│           ├── test_chat_sse.py                 # стриминг, ошибка, retry
+│           ├── test_evaluator_failure.py        # сбой оценщика -> настроение не меняется, ответ есть
+│           └── test_memory_flow.py              # извлечение факта, показ, удаление, учёт в новом диалоге
 └── frontend/
     ├── Dockerfile
     ├── package.json
@@ -127,34 +139,46 @@ cach_factories_testcase/
     ├── index.html
     └── src/
         ├── main.ts
-        ├── App.vue                  # layout: чат + панель персонажа + вкладки
+        ├── App.vue                  # layout: персонажи + чат + панель персонажа + вкладки
         ├── api/
         │   ├── client.ts            # базовый fetch, ошибки, запрет утечки ключей
-        │   └── chat.ts              # отправка сообщения + чтение SSE-потока
+        │   ├── characters.ts        # CRUD персонажей
+        │   ├── conversations.ts     # чаты и сообщения
+        │   ├── chat.ts              # отправка сообщения + чтение SSE-потока
+        │   ├── loreSuggestions.ts   # предложения lore + accept/reject
+        │   ├── mood.ts / memory.ts / stories.ts / news.ts / style.ts
+        │   └── settings.ts
         ├── types/                   # TS-типы (зеркало backend schemas)
-        ├── stores/                  # Pinia: chat, mood, memory, news, style, settings
+        ├── stores/                  # Pinia: characters, chat, loreSuggestions, mood, memory,
+        │                            #   news, style, settings
         ├── composables/
         │   ├── useChatStream.ts     # SSE/stream, состояние "печатает…", retry
         │   └── useTheme.ts          # light/dark
         ├── components/
+        │   ├── characters/
+        │   │   ├── CharacterList.vue      # список/выбор персонажа, пустое состояние
+        │   │   ├── CharacterForm.vue      # создание/редактирование
+        │   │   ├── CharacterCard.vue      # карточка персонажа
+        │   │   └── LoreSuggestionsPanel.vue # запрос/принятие/отклонение правок lore
         │   ├── chat/
         │   │   ├── ChatView.vue
+        │   │   ├── ChatPanel.vue          # выбор чата, история выбранного чата
         │   │   ├── MessageList.vue
-        │   │   ├── MessageBubble.vue    # user / character
-        │   │   ├── NewsCard.vue          # карточка новости (ссылка на оригинал)
+        │   │   ├── MessageBubble.vue      # user / character
+        │   │   ├── NewsCard.vue           # карточка новости (ссылка на оригинал)
         │   │   ├── ChatInput.vue
         │   │   └── TypingIndicator.vue
         │   ├── character/
         │   │   ├── CharacterPanel.vue
-        │   │   ├── MoodBars.vue          # скрываемые прогресс-бары эмоций
-        │   │   └── EmotionJournal.vue    # ось, дельта, причина, уверенность, время
+        │   │   ├── MoodBars.vue           # скрываемые прогресс-бары эмоций
+        │   │   └── EmotionJournal.vue     # ось, дельта, причина, уверенность, время
         │   ├── tabs/
-        │   │   ├── MemoryTab.vue         # просмотр/удаление фактов
-        │   │   ├── NewsTab.vue           # реальные новости (отдельно от вымысла)
-        │   │   ├── StyleTab.vue          # параметры, "что изменилось и почему", сброс
-        │   │   └── SettingsTab.vue       # LLM, RSS, evaluator + тест оценщика
+        │   │   ├── MemoryTab.vue          # просмотр/удаление фактов
+        │   │   ├── NewsTab.vue            # новости + управление RSS-источниками персонажа
+        │   │   ├── StyleTab.vue           # параметры, "что изменилось и почему", сброс
+        │   │   └── SettingsTab.vue        # LLM, RSS, evaluator + тест оценщика
         │   └── common/
-        │       ├── ErrorBanner.vue       # ошибка + кнопка "Повторить"
+        │       ├── ErrorBanner.vue        # ошибка + кнопка "Повторить"
         │       └── AppTabs.vue
         ├── styles/
         │   ├── tokens.css           # CSS-переменные (light/dark)
@@ -169,10 +193,11 @@ cach_factories_testcase/
   - текущее настроение: `MoodState` (`E_i`, `updated_at`);
   - память: `Message`, `MemoryFact`, `StoryEvent`.
 - **Эмоции** считаются в `emotions/` по формулам из ТЗ; каждое изменение пишется в `EmotionLog`.
-- **Инициатива/доверие**: `interest` влияет на инициативу (`initiative_service`), `trust` — на личность/глубину историй (учитывается в промпте/генерации).
+- **Инициатива/доверие**: параметр стиля `initiative` управляет частотой собственных тем, `trust` влияет на глубину личных историй; оба учитываются в промпте и генерации.
 - **Память**: факты извлекаются после обмена репликами и попадают в контекст следующего ответа; в UI доступны просмотр и удаление.
-- **Истории и новости разделены**: `StoryEvent` помечен как вымысел, `NewsCache` содержит URL источника; в UI и промпте это разные сущности.
+- **Истории и новости разделены**: `StoryEvent` помечен как вымысел, `NewsSource`/`NewsItem` содержат URL источника; в UI и промпте это разные сущности.
 - **Надёжность**: сообщение пользователя сохраняется до вызова LLM; при сбоях LLM/оценщика/RSS диалог не теряется, UI показывает ошибку и «Повторить».
+- **Мульти-персонажность**: персонажи, их чаты и данные (`character_id`) разделены; правки lore применяются только после явного `accept`; удаление персонажа каскадное.
 - **Адаптация**: меняются только параметры стиля и (опционально) `s_i/h_i` в коридорах; `B_i` не меняется; есть аудит и сброс.
 
 ## Оценщик эмоций (заменяемый интерфейс)

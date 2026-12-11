@@ -71,12 +71,23 @@
 3. Промпт: persona + mood + память (релевантные факты + summary) + пустые слоты stories/news + bounded recent window + текущее сообщение → стрим ответа.
 4. После завершённого ответа memory processing (извлечение фактов/обновление summary) запускается в фоне и не блокирует SSE-ответ.
 
-Чтение состояния (после decay):
+Чтение состояния (после decay), всё в контексте персонажа:
 
-- `GET /api/mood` — текущие `E_i` и `updated_at`
-- `GET /api/mood/journal?limit=` — журнал изменений
-- `GET /api/memory?limit=` — активные memory facts (по умолчанию 100, 1..200)
-- `DELETE /api/memory/{fact_id}` — удалить memory fact (204 / 404)
+- `GET /api/characters` / `POST /api/characters` — список и создание персонажей
+- `GET/PATCH/DELETE /api/characters/{character_id}` — карточка, правки, каскадное удаление
+- `GET/POST /api/characters/{character_id}/conversations` — чаты персонажа
+- `GET/POST /api/conversations/{conversation_id}/messages` — история и отправка сообщения
+- `GET /api/conversations/{conversation_id}/messages/{message_id}/reply/stream` — SSE-ответ
+- `POST /api/conversations/{conversation_id}/messages/{message_id}/retry` — повтор ответа
+- `GET /api/characters/{character_id}/mood` · `/mood/journal?limit=` — настроение и журнал
+- `GET /api/characters/{character_id}/memory/facts?limit=` · `DELETE .../facts/{fact_id}` — память
+- `GET /api/characters/{character_id}/stories` · `POST .../stories/generate` — истории
+- `GET /api/characters/{character_id}/news` · `/news/sources` · `POST /news/refresh` — новости и RSS
+- `GET /api/characters/{character_id}/style` · `/style/history` · `POST /style/feedback|requests|reset`
+- `GET/POST /api/characters/{character_id}/lore-suggestions` · `POST .../{id}/accept|reject` — правки lore только по подтверждению
+- `GET/PUT /api/settings` — глобальные настройки (не секреты в ответе)
+
+Старые `GET /api/mood`, `/api/memory`, `/api/news`, `/api/style`, `/api/stories` и `/api/chat/*` удалены — они отвечали «персонажу по умолчанию».
 
 ## Запуск (кратко)
 
@@ -99,10 +110,10 @@ docker compose up --build
 
 **Что проверяем:** после завершённого обмена извлекаются/обновляются важные факты и сводка разговора; в промпт попадают только релевантные факты + summary + bounded recent window (без полной сырой истории); сбои extraction/summary не ломают чат; факты можно посмотреть и удалить через API.
 
-**Memory API (контракт: `specs/003-character-memory-prompt/contracts/memory-api.yaml`):**
+**Memory API (контракт: `specs/003-character-memory-prompt/contracts/memory-api.yaml`; пути с 008/009 — по персонажу):**
 
-- `GET /api/memory?limit=100` — список активных memory facts (новые первыми). `limit` опционален, по умолчанию `100`, допустимый диапазон `1..200`; невалидный `limit` → `400`.
-- `DELETE /api/memory/{fact_id}` — удаляет факт из активной памяти. Успех: `204`; отсутствующий id: `404`. Удалённый факт не возвращается списком и не используется в будущей сборке промпта.
+- `GET /api/characters/{character_id}/memory/facts?limit=100` — активные memory facts персонажа (новые первыми). `limit` опционален, по умолчанию `100`, допустимый диапазон `1..200`; невалидный `limit` → `400`.
+- `DELETE /api/characters/{character_id}/memory/facts/{fact_id}` — удаляет факт из активной памяти персонажа. Успех: `204`; отсутствующий персонаж/факт: `404`. Удалённый факт не возвращается списком и не используется в будущей сборке промпта.
 
 Команды быстрой проверки (полные сценарии и ожидаемые результаты: `specs/003-character-memory-prompt/quickstart.md`):
 
@@ -117,6 +128,6 @@ uv run mypy app
 Ручная smoke-проверка API (при запущенном backend):
 
 ```bash
-curl "http://localhost:8000/api/memory?limit=50"
-curl -X DELETE "http://localhost:8000/api/memory/<fact_id>"
+curl "http://localhost:8000/api/characters/<character_id>/memory/facts?limit=50"
+curl -X DELETE "http://localhost:8000/api/characters/<character_id>/memory/facts/<fact_id>"
 ```
