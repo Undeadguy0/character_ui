@@ -65,20 +65,20 @@
 
 ### Wave 3.1 (parallel: tests)
 
-- [ ] T010 [P] [US1] Add migration regression test in `backend/tests/integration/test_migration_008.py` (pre-008 default data -> Alembic upgrade keeps messages/profile/mood; creates conversation id=`default`; no deleted-default recreation)
-- [ ] T011 [P] [US1] Add characters API integration tests in `backend/tests/integration/test_characters_api.py` (create/list/get/patch/delete, name required, zero-characters allowed after deleting last, cascade removes related rows)
-- [ ] T012 [P] [US1] Add conversations API integration tests in `backend/tests/integration/test_conversations_api.py` (create/list/patch/delete conversation under character, conversation ownership enforced, deleting conversation keeps character-level data)
+- [X] T010 [P] [US1] Add migration regression test in `backend/tests/integration/test_migration_008.py` (pre-008 default data -> Alembic upgrade keeps messages/profile/mood; creates conversation id=`default`; no deleted-default recreation)
+- [X] T011 [P] [US1] Add characters API integration tests in `backend/tests/integration/test_characters_api.py` (create/list/get/patch/delete, name required, zero-characters allowed after deleting last, cascade removes related rows)
+- [X] T012 [P] [US1] Add conversations API integration tests in `backend/tests/integration/test_conversations_api.py` (create/list/patch/delete conversation under character, conversation ownership enforced, deleting conversation keeps character-level data)
 
 ### Wave 3.2 (parallel: implementation)
 
-- [ ] T013 [P] [US1] Implement character CRUD/cascade service in `backend/app/services/character_service.py` (create profile+initial mood/style defaults, list/get/patch, declarative friends replace, transactional cascade delete order per `data-model.md`)
-- [ ] T014 [P] [US1] Implement conversation service in `backend/app/services/conversation_service.py` (create/list/patch/delete; ownership checks; delete messages+conversation only)
-- [ ] T015 [US1] Implement characters router in `backend/app/api/characters.py` and register it in `backend/app/main.py` (endpoints per `contracts/characters-api.md`, error envelope, no secrets)
+- [X] T013 [P] [US1] Implement character CRUD/cascade service in `backend/app/services/character_service.py` (create profile+initial mood/style defaults, list/get/patch, declarative friends replace, transactional cascade delete order per `data-model.md`)
+- [X] T014 [P] [US1] Implement conversation service in `backend/app/services/conversation_service.py` (create/list/patch/delete; ownership checks; delete messages+conversation only)
+- [X] T015 [US1] Implement characters router in `backend/app/api/characters.py` and register it in `backend/app/main.py` (endpoints per `contracts/characters-api.md`, error envelope, no secrets)
 
 ### Wave 3.3 (after 3.2, parallel where safe)
 
-- [ ] T016 [US1] Implement conversations router in `backend/app/api/conversations.py` and register it in `backend/app/main.py` (conversation CRUD endpoints per `contracts/conversations-chat-api.md`)
-- [ ] T017 [P] [US1] Update API dependencies/exports for character+conversation services in `backend/app/dependencies.py` and `backend/app/models/__init__.py` (simple-merge wiring only)
+- [X] T016 [US1] Implement conversations router in `backend/app/api/conversations.py` and register it in `backend/app/main.py` (conversation CRUD endpoints per `contracts/conversations-chat-api.md`)
+- [X] T017 [P] [US1] Update API dependencies/exports for character+conversation services in `backend/app/dependencies.py` and `backend/app/models/__init__.py` (simple-merge wiring only)
 
 **Checkpoint**: US1 passes T010-T012; old chat routes still may exist temporarily but new character/conversation management works.
 

@@ -21,7 +21,9 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep existing app/test loggers enabled when migrations run embedded
+    # (e.g. integration tests calling alembic.command.upgrade).
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Use the real application database URL (placeholder in alembic.ini is ignored).
 config.set_main_option("sqlalchemy.url", get_settings().database_url)
