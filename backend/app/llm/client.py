@@ -38,11 +38,25 @@ class LLMClient:
         base_url: str,
         model: str,
         api_key: str,
+        session_id: str | None = None,
+        user_agent: str | None = None,
     ) -> None:
         self._base_url = base_url
         self._model = model
         self._api_key = api_key
-        self._client = AsyncOpenAI(base_url=base_url, api_key=api_key)
+        headers: dict[str, str] = {}
+        if session_id:
+            # OpenCode Go requires a stable session id on non-decision requests.
+            headers["x-opencode-session"] = session_id
+        if user_agent:
+            # Go also expects clients to identify themselves instead of using
+            # the generic SDK user agent.
+            headers["User-Agent"] = user_agent
+        self._client = AsyncOpenAI(
+            base_url=base_url,
+            api_key=api_key,
+            default_headers=headers or None,
+        )
 
     @classmethod
     def from_settings(cls, settings: SupportsLLMSettings) -> LLMClient:
@@ -51,6 +65,8 @@ class LLMClient:
             base_url=settings.base_url,
             model=settings.model,
             api_key=settings.api_key,
+            session_id=getattr(settings, "openai_session_id", None) or None,
+            user_agent="zhivoy-sobesednik/1.0",
         )
 
     @property

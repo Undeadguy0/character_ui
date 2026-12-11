@@ -71,6 +71,14 @@ class Settings(BaseSettings):
         validation_alias="OPENAI_API_KEY",
         description="Provider API key (never log the raw value)",
     )
+    openai_session_id: str = Field(
+        default="",
+        validation_alias="OPENAI_SESSION_ID",
+        description=(
+            "Stable session id sent as x-opencode-session; required by "
+            "OpenCode Go and optional for other providers"
+        ),
+    )
 
     evaluator_enabled: bool = Field(
         default=True,
@@ -160,6 +168,7 @@ class Settings(BaseSettings):
             "openai_base_url": self.openai_base_url,
             "openai_model": self.openai_model,
             "openai_api_key": mask_secret(self.openai_api_key),
+            "openai_session_id": self.openai_session_id,
             "evaluator_enabled": self.evaluator_enabled,
             "evaluator_provider_kind": self.evaluator_provider_kind,
             "evaluator_url": self.evaluator_url,
