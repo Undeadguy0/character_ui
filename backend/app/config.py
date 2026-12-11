@@ -100,6 +100,11 @@ class Settings(BaseSettings):
         validation_alias="EVALUATOR_TIMEOUT_SEC",
         description="Evaluator HTTP timeout in seconds",
     )
+    evaluator_model: str = Field(
+        default="jev-1.14",
+        validation_alias="EVALUATOR_MODEL",
+        description="Jev System One model used by the jev evaluator kind",
+    )
     evaluator_api_key: SecretStr = Field(
         default=SecretStr(""),
         validation_alias="EVALUATOR_API_KEY",
@@ -173,6 +178,7 @@ class Settings(BaseSettings):
             "evaluator_provider_kind": self.evaluator_provider_kind,
             "evaluator_url": self.evaluator_url,
             "evaluator_timeout_sec": self.evaluator_timeout_sec,
+            "evaluator_model": self.evaluator_model,
             "evaluator_api_key": mask_secret(self.evaluator_api_key),
             "evaluator_confidence_path": self.evaluator_confidence_path,
             "evaluator_deltas_path": self.evaluator_deltas_path,

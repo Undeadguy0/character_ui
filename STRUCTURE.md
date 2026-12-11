@@ -98,7 +98,7 @@ cach_factories_testcase/
 │       ├── evaluator/               # заменяемый оценщик эмоций
 │       │   ├── base.py              # Protocol: evaluate(EvaluationInput) -> EvaluationResult
 │       │   ├── factory.py           # сборка реализации по конфигу
-│       │   ├── jev_client.py        # пресет Jev (по умолчанию; System One — фича 007)
+│       │   ├── systemone.py          # Jev System One (kind=jev): 6 score-вопросов → дельты
 │       │   ├── http_json.py         # generic HTTP JSON evaluator (body_template + mapping)
 │       │   └── fallback.py          # neutral / rule_based fallback
 │       │
@@ -258,10 +258,9 @@ cach_factories_testcase/
 - Ошибка/таймаут/невалидный ответ оценщика не ломает чат: настроение не меняется (или применяется fallback), событие фиксируется в журнале.
 
 Поддерживаемые режимы:
-- `jev` — встроенный пресет по умолчанию.
+- `jev` — Jev System One (`POST /systemone`, 6 `score`-вопросов, `EVALUATOR_MODEL`, по умолчанию `jev-1.14`); дельта считается как `score/(len(criteria)-1)*2-1`, confidence — среднее по осям.
 - `http_json` — любой JSON HTTP API с настраиваемым маппингом.
-- `openai_compatible` — LLM через OpenAI-совместимый API, возвращающая JSON.
-- `rule_based` / `neutral` — локальный fallback.
+- `rule_based` / `neutral` — локальный fallback (используется и как деградация при сбое оценщика).
 
 В UI (вкладка настроек) нужен выбор провайдера, настройка маппинга и кнопка «Проверить оценщик» (показ сырого и нормализованного результата).
 

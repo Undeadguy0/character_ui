@@ -1,9 +1,10 @@
 """Build the configured emotion evaluator from Settings.
 
-Supported ``evaluator_provider_kind`` values: ``jev``, ``http_json``.
-When ``evaluator_enabled`` is false, returns a no-op evaluator that never
-performs HTTP and yields empty deltas. Unknown kinds raise ``ValueError``.
-API keys are never included in ``repr`` or error messages.
+Supported ``evaluator_provider_kind`` values: ``jev`` (Jev System One),
+``http_json`` (generic JSON endpoint). When ``evaluator_enabled`` is false,
+returns a no-op evaluator that never performs HTTP and yields empty deltas.
+Unknown kinds raise ``ValueError``. API keys are never included in ``repr`` or
+error messages.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from pydantic import SecretStr
 from app.config import Settings
 from app.evaluator.base import EmotionEvaluator, EvaluationInput, EvaluationResult
 from app.evaluator.http_json import HttpJsonEvaluator
-from app.evaluator.jev_client import JevEvaluator
+from app.evaluator.systemone import JevSystemOneEvaluator
 
 PROVIDER_DISABLED: Final[str] = "none"
 KIND_JEV: Final[str] = "jev"
@@ -93,7 +94,7 @@ def build_evaluator(
     """Return the evaluator configured by ``settings``.
 
     - ``evaluator_enabled`` false → ``DisabledEvaluator`` (no HTTP).
-    - kind ``jev`` → ``JevEvaluator`` from Settings.
+    - kind ``jev`` → ``JevSystemOneEvaluator`` from Settings.
     - kind ``http_json`` → ``HttpJsonEvaluator`` from Settings.
     - any other kind → ``ValueError`` with the unknown kind (no secrets).
     """
@@ -102,7 +103,7 @@ def build_evaluator(
 
     kind = settings.evaluator_provider_kind.strip().lower()
     if kind == KIND_JEV:
-        return JevEvaluator.from_settings(settings, client=client)
+        return JevSystemOneEvaluator.from_settings(settings, client=client)
     if kind == KIND_HTTP_JSON:
         return _build_http_json_evaluator(settings, client=client)
 

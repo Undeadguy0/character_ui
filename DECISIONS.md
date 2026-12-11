@@ -99,7 +99,7 @@
 
 ## Открытые вопросы (Feature 007, требуется решение пользователя)
 
-10. **Оценщик Jev через System One (Feature 007).** Требуется выбрать модель (`jev-1.14` / `jev-1.13-free`), тип вопросов (`score` / пары `noul`), агрегацию confidence, имя провайдера, судьбу старого `jev_client.py` и временную политику `EVALUATOR_ENABLED`. См. `specs/007-jev-systemone-evaluator/spec.md`, раздел 6.
+10. ~~**Оценщик Jev через System One (Feature 007).**~~ **Решено (пользователь, 2026-12-11)**: модель `jev-1.14` (переопределяется через `EVALUATOR_MODEL`); тип вопросов `score` с 5 градациями (`delta = score/4*2-1`); confidence — среднее по осям с валидным ответом; провайдер в `EvaluationResult.provider` — `jev`; старый `jev_client.py` удалён, `kind=jev` целиком переведён на `JevSystemOneEvaluator`; `EVALUATOR_ENABLED` остаётся `true`. Реализация: `backend/app/evaluator/systemone.py`, тесты `tests/unit/test_evaluator_systemone.py` и `tests/integration/test_evaluator_systemone_flow.py`.
 
 ### 2026-12-11 — Несколько персонажей, чаты и мета-блок персонажа (Feature 008)
 

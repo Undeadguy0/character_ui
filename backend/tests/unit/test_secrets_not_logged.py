@@ -13,7 +13,7 @@ from app.config import Settings, mask_secret
 from app.evaluator.base import EvaluationInput
 from app.evaluator.fallback import SafeEmotionEvaluator
 from app.evaluator.http_json import EvaluatorMappingError, HttpJsonEvaluator
-from app.evaluator.jev_client import JevEvaluator
+from app.evaluator.systemone import JevSystemOneEvaluator
 from pydantic import SecretStr
 
 _OPENAI_SECRET = "sk-openai-test-secret-do-not-leak"
@@ -39,9 +39,9 @@ def test_mask_secret_and_settings_safe_repr_hide_both_keys() -> None:
 
 
 def test_evaluator_repr_masks_api_key() -> None:
-    """Jev / HttpJson / SafeEmotionEvaluator repr never include the raw key."""
+    """Jev System One / HttpJson / Safe wrapper repr never include the raw key."""
     http_ev = HttpJsonEvaluator(url=_EVAL_URL, api_key=_EVAL_SECRET)
-    jev = JevEvaluator(url=_EVAL_URL, api_key=SecretStr(_EVAL_SECRET))
+    jev = JevSystemOneEvaluator(url=_EVAL_URL, api_key=SecretStr(_EVAL_SECRET))
     safe = SafeEmotionEvaluator(jev)
 
     for obj in (http_ev, jev, safe):
