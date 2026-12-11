@@ -59,6 +59,8 @@ class FakeLLMClient:
         *,
         fail_after: int | None = None,
         error: BaseException | None = None,
+        generate_response: str | None = None,
+        generate_error: BaseException | None = None,
     ) -> None:
         self.chunks: list[str] = (
             list(chunks) if chunks is not None else ["Привет! ", "Как дела?"]
@@ -66,6 +68,30 @@ class FakeLLMClient:
         self.fail_after: int | None = fail_after
         self.error: BaseException | None = error
         self.calls: list[list[Mapping[str, Any]]] = []
+        # Non-streaming surface used by the lore suggestion service.
+        self.generate_response: str = (
+            generate_response
+            if generate_response is not None
+            else (
+                '{"proposed_fields": {"lore": "Новая деталь лора."},'
+                ' "reason": "Тестовая правка лора."}'
+            )
+        )
+        self.generate_error: BaseException | None = generate_error
+        self.generate_calls: list[list[Mapping[str, Any]]] = []
+
+    async def generate_chat(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        model: str | None = None,
+    ) -> str:
+        """Record the prompt and return a configured non-streaming response."""
+        del model
+        self.generate_calls.append([dict(item) for item in messages])
+        if self.generate_error is not None:
+            raise self.generate_error
+        return self.generate_response
 
     def _failure(self) -> BaseException:
         if self.error is not None:

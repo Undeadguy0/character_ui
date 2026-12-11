@@ -60,9 +60,11 @@
 
 ### Wave 3.1 — Tests/spec alignment (parallel)
 
-- [ ] T008 [P] [US1] Update/confirm character-scope mood integration assertions in `backend/tests/integration/test_mood_journal.py` and `backend/tests/integration/test_mood_persistence.py` for `/api/characters/{character_id}/mood*` and 404 on missing character
-- [ ] T009 [P] [US1] Update/confirm memory isolation integration tests in `backend/tests/integration/test_memory_flow.py` for character-scope facts (shared across chats of same character, isolated across characters, delete scoped fact)
-- [ ] T010 [P] [US1] Update/confirm stories/news/style integration tests in `backend/tests/integration/test_story_timeline.py`, `backend/tests/integration/test_news_sources.py`, `backend/tests/integration/test_style_feedback.py` for character-scoped routes and RSS source ownership
+- [x] T008 [P] [US1] Update/confirm character-scope mood integration assertions in `backend/tests/integration/test_mood_journal.py` and `backend/tests/integration/test_mood_persistence.py` for `/api/characters/{character_id}/mood*` and 404 on missing character
+      Note: coverage lives in `backend/tests/integration/test_mood_api.py` (`test_mood_journal_is_isolated_between_characters`) and `test_mood_persistence.py`; the two suggested filenames never existed.
+- [x] T009 [P] [US1] Update/confirm memory isolation integration tests in `backend/tests/integration/test_memory_flow.py` for character-scope facts (shared across chats of same character, isolated across characters, delete scoped fact)
+- [x] T010 [P] [US1] Update/confirm stories/news/style integration tests in `backend/tests/integration/test_story_timeline.py`, `backend/tests/integration/test_news_sources.py`, `backend/tests/integration/test_style_feedback.py` for character-scoped routes and RSS source ownership
+      Note: coverage lives in `test_story_api.py`, `test_news_api.py`, `test_style_api.py`, plus the consolidated `test_character_data_isolation.py`.
 
 ### Wave 3.2 — Backend domain migration (parallel, different files)
 
@@ -83,7 +85,7 @@
 ### Wave 3.4 — Wiring (sequential)
 
 - [x] T021 [US1] Wire character-scoped routers/dependencies and remove contextless assumptions in `backend/app/main.py` and `backend/app/dependencies.py` (keep `/api/settings` global)
-- [ ] T022 [US1] Run focused US1 backend tests for mood/memory/stories/news/style and fix regressions in touched files (`backend/tests/integration/test_mood_journal.py`, `test_mood_persistence.py`, `test_memory_flow.py`, `test_story_timeline.py`, `test_news_sources.py`, `test_style_feedback.py`)
+- [x] T022 [US1] Run focused US1 backend tests for mood/memory/stories/news/style and fix regressions in touched files (`backend/tests/integration/test_mood_api.py`, `test_mood_persistence.py`, `test_memory_flow.py`, `test_story_api.py`, `test_news_api.py`, `test_style_api.py`, `test_character_data_isolation.py`)
 
 **Checkpoint**: US1 independently passes; no old contextless mood/memory/news/stories/style routes.
 
@@ -97,8 +99,8 @@
 
 ### Wave 4.1 — Tests (parallel)
 
-- [ ] T023 [P] [US3] Add/confirm lore suggestion integration tests in `backend/tests/integration/test_lore_suggestions_api.py` (explicit POST create pending, list, accept applies+audits, reject no-op, missing character 404, generation failure/no-op creates no row)
-- [ ] T024 [P] [US3] Add/confirm lore suggestion unit tests in `backend/tests/unit/test_lore_suggestion_service.py` (whitelist validation, no direct apply, status transitions, no-row on no-op/failure)
+- [x] T023 [P] [US3] Add/confirm lore suggestion integration tests in `backend/tests/integration/test_lore_suggestions_api.py` (explicit POST create pending, list, accept applies+audits, reject no-op, missing character 404, generation failure/no-op creates no row)
+- [x] T024 [P] [US3] Add/confirm lore suggestion unit tests in `backend/tests/unit/test_lore_suggestion_service.py` (whitelist validation, no direct apply, status transitions, no-row on no-op/failure)
 
 ### Wave 4.2 — Backend implementation (parallel, different files)
 
@@ -109,7 +111,8 @@
 ### Wave 4.3 — Wiring (sequential)
 
 - [x] T028 [US3] Register lore suggestions router in `backend/app/main.py` and ensure character delete cascade still covers lore suggestions in `backend/app/services/character_service.py`
-- [ ] T029 [US3] Run focused US3 tests in `backend/tests/integration/test_lore_suggestions_api.py` and `backend/tests/unit/test_lore_suggestion_service.py`; fix regressions
+- [x] T029 [US3] Run focused US3 tests in `backend/tests/integration/test_lore_suggestions_api.py` and `backend/tests/unit/test_lore_suggestion_service.py`; fix regressions
+      Fixed a real wiring bug found here: the router declared its own `get_lore_suggestion_service` without the LLM client, so live generation always returned `generation_failed`. It now uses the shared dependency (`LoreSuggestionServiceDep`) and imports the service error types directly (the old fallback stub classes broke `except` clauses).
 
 **Checkpoint**: US3 independently passes; lore never mutates silently.
 
@@ -170,7 +173,8 @@
 
 - [x] T047 [US4] Run backend gates from `backend/`: `uv run pytest`, `uv run ruff check .`, `uv run ruff format . --check`, `uv run mypy app`; fix regressions in touched files
 - [x] T048 [US4] Run frontend gates from `frontend/`: `npm run test`, `npm run build`; fix regressions in touched files
-- [ ] T049 [US4] Perform manual smoke per `specs/009-finish-multi-character/quickstart.md` and record any deviations in `DECISIONS.md` only if a real ambiguity/decision occurred
+- [x] T049 [US4] Perform manual smoke per `specs/009-finish-multi-character/quickstart.md` and record any deviations in `DECISIONS.md` only if a real ambiguity/decision occurred
+      Smoke run against the live Docker stack: create character → chat → SSE reply with persona → all character-scoped sections 200 → unknown character 404 → legacy routes 404 → lore generate/accept/reject → cross-character isolation → cascade delete → zero-state. No new decisions needed.
 
 **Checkpoint**: All gates green; quickstart smoke passes.
 
@@ -180,7 +184,8 @@
 
 **Purpose**: Small cross-story consistency fixes after gates.
 
-- [ ] T050 [P] Update feature-adjacent docs/contracts notes if implementation required clarifications in `specs/009-finish-multi-character/contracts/*.md` and `specs/009-finish-multi-character/quickstart.md` (no behavior drift)
+- [x] T050 [P] Update feature-adjacent docs/contracts notes if implementation required clarifications in `specs/009-finish-multi-character/contracts/*.md` and `specs/009-finish-multi-character/quickstart.md` (no behavior drift)
+      `quickstart.md` repo-root path corrected to the real working copy; contracts needed no change.
 - [x] T051 Run final focused regression for changed areas (`uv run pytest -q` targeted + frontend tests) and ensure no secrets/log noise in touched code paths
 
 ---

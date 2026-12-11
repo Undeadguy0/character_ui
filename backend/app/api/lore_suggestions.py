@@ -8,12 +8,17 @@ only after an explicit accept action.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, Query, status
+from fastapi import APIRouter, Body, Query, status
 from fastapi.responses import JSONResponse
 
-from app.dependencies import CharacterByIdDep, DbSession
+from app.dependencies import (
+    CharacterByIdDep,
+    LoreSuggestionServiceDep,
+)
+from app.models.character import CharacterProfile
+from app.models.lore_suggestion import LoreSuggestion as LoreSuggestionModel
 from app.models.lore_suggestion import LoreSuggestionStatus as LoreSuggestionStatusModel
 from app.schemas.character import Character as CharacterSchema
 from app.schemas.chat import ErrorObject, ErrorResponse
@@ -31,6 +36,11 @@ from app.schemas.lore_suggestion import (
 from app.schemas.lore_suggestion import (
     LoreSuggestionStatus as LoreSuggestionStatusLiteral,
 )
+from app.services.lore_suggestion_service import (
+    LoreSuggestionGenerationError,
+    LoreSuggestionNotFoundError,
+    LoreSuggestionStateError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -40,58 +50,6 @@ router = APIRouter(
 )
 
 _OPTIONAL_CREATE_BODY = Body(default=None)
-
-if TYPE_CHECKING:
-    from app.models.character import CharacterProfile
-    from app.models.lore_suggestion import LoreSuggestion as LoreSuggestionModel
-    from app.services.lore_suggestion_service import LoreSuggestionService
-else:
-    CharacterProfile = object  # type: ignore[assignment,misc]
-    LoreSuggestionModel = object  # type: ignore[assignment,misc]
-    LoreSuggestionService = object  # type: ignore[assignment,misc]
-
-
-def get_lore_suggestion_service(session: DbSession) -> LoreSuggestionService:
-    """Build a lore suggestion service bound to the request DB session."""
-    from app.services.lore_suggestion_service import (
-        LoreSuggestionService as _LoreSuggestionService,
-    )
-
-    return _LoreSuggestionService(session=session)
-
-
-LoreSuggestionServiceDep = Annotated[
-    LoreSuggestionService, Depends(get_lore_suggestion_service)
-]
-
-if TYPE_CHECKING:
-    from app.services.lore_suggestion_service import (
-        LoreSuggestionGenerationError,
-        LoreSuggestionNotFoundError,
-        LoreSuggestionStateError,
-    )
-else:
-    try:
-        from app.services.lore_suggestion_service import (
-            LoreSuggestionGenerationError,
-            LoreSuggestionNotFoundError,
-            LoreSuggestionStateError,
-        )
-    except Exception:  # pragma: no cover - T025 may land in parallel
-
-        class LoreSuggestionGenerationError(Exception):
-            """Fallback: generation failed and no suggestion row was created."""
-
-            def __init__(self, code: str, message: str) -> None:
-                self.code = code
-                self.message = message
-                super().__init__(message)
-
-        class LoreSuggestionNotFoundError(Exception):
-            """Fallback: suggestion does not exist for the character."""
-
-        class LoreSuggestionStateError(Exception):
-            """Fallback: suggestion is not in a valid state for the operation."""
 
 
 def _error_response(status_code: int, *, code: str, message: str) -> JSONResponse:

@@ -5,7 +5,7 @@
 - Python 3.14 + uv
 - Node/npm
 - `.env` configured (no secrets committed)
-- From repo root: `/home/undeadguy/orca/workspaces/cach_factories_testcase/feat-9`
+- From repo root: `/home/undeadguy/orca/projects/cach_factories_testcase`
 
 ## 1. Backend
 

@@ -1,5 +1,11 @@
 # Tasks: Multi-Character, Conversations, and Persona Prompt Block
 
+> **Status (2026-12-11)**: Superseded. The unfinished tasks of this feature
+> (T025–T046, character-scoped data APIs, lore suggestions, UI migration, legacy
+> cleanup and gates) were consolidated into
+> `specs/009-finish-multi-character/` and completed there. Check the 009 task
+> file for the authoritative status of that work; do not re-run tasks from here.
+
 **Input**: Design documents from `/specs/008-multi-character-and-conversations/`
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/, quickstart.md
 
