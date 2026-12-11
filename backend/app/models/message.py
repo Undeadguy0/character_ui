@@ -6,7 +6,7 @@ import enum
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -48,13 +48,17 @@ class Message(Base):
     """Persisted chat message (user entry or character reply)."""
 
     __tablename__ = "messages"
+    __table_args__ = (
+        Index("ix_messages_conversation_created_at", "conversation_id", "created_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
-    # MVP: single logical thread; no Conversation table / FK (see task T026 report).
     conversation_id: Mapped[str] = mapped_column(
         String(64),
+        ForeignKey("conversations.id", ondelete="CASCADE"),
         nullable=False,
         default=DEFAULT_CONVERSATION_ID,
+        index=True,
     )
     role: Mapped[MessageRole] = mapped_column(
         Enum(MessageRole, native_enum=False, validate_strings=True),
@@ -72,7 +76,7 @@ class Message(Base):
     )
     reply_to_message_id: Mapped[str | None] = mapped_column(
         String(36),
-        ForeignKey("messages.id"),
+        ForeignKey("messages.id", ondelete="SET NULL"),
         nullable=True,
     )
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)

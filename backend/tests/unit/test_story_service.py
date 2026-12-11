@@ -193,9 +193,9 @@ def make_story_event(
     is_intimate: bool = False,
     contradiction_note: str | None = None,
 ) -> StoryEvent:
+    _ = conversation_id
     return StoryEvent(
         character_id=character_id,
-        conversation_id=conversation_id,
         happened_at=happened_at,
         gap_start_at=gap_start_at,
         gap_end_at=gap_end_at,
@@ -215,13 +215,11 @@ async def _count_story_events(
     character_id: str = DEFAULT_CHARACTER_ID,
     conversation_id: str = DEFAULT_CONVERSATION_ID,
 ) -> int:
+    _ = conversation_id
     result = await session.execute(
         select(func.count())
         .select_from(StoryEvent)
-        .where(
-            StoryEvent.character_id == character_id,
-            StoryEvent.conversation_id == conversation_id,
-        )
+        .where(StoryEvent.character_id == character_id)
     )
     return int(result.scalar_one())
 
@@ -461,11 +459,11 @@ class TestStoryServiceConsistencyAndGrounding:
         character_id: str = DEFAULT_CHARACTER_ID,
         conversation_id: str = DEFAULT_CONVERSATION_ID,
     ) -> tuple[CharacterProfile, MoodState, StoryEvent]:
+        _ = conversation_id
         profile = make_profile(character_id=character_id)
         mood = make_mood_state(character_id=character_id)
         friend = MemoryFact(
             character_id=character_id,
-            conversation_id=conversation_id,
             subject_type=MemorySubjectType.FRIEND,
             subject_name="Олег",
             fact_key="friend_name",
@@ -479,7 +477,6 @@ class TestStoryServiceConsistencyAndGrounding:
         )
         timeline_event = make_story_event(
             character_id=character_id,
-            conversation_id=conversation_id,
             happened_at=utc_dt(2026, 12, 9, 18, 0, 0),
             gap_start_at=utc_dt(2026, 12, 9, 10, 0, 0),
             gap_end_at=utc_dt(2026, 12, 9, 18, 0, 0),

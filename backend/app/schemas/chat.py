@@ -1,4 +1,4 @@
-"""Pydantic schemas for the basic chat API and SSE reply events."""
+"""Pydantic schemas for chat messages and SSE reply events."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ MessageType = Literal["message", "news_card"]
 
 
 class CreateMessageRequest(BaseModel):
-    """Request body for POST /api/chat/messages."""
+    """Request body for creating a user message in a conversation."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -71,7 +71,7 @@ class MessageListResponse(BaseModel):
 
 
 class RetryAcceptedResponse(BaseModel):
-    """Response for POST /api/chat/messages/{messageId}/retry."""
+    """Response returned when a reply retry is accepted."""
 
     model_config = ConfigDict(extra="forbid")
 

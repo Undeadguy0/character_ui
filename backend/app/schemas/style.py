@@ -1,4 +1,4 @@
-"""Pydantic schemas for style profile, feedback, requests, and history APIs."""
+"""Pydantic schemas for character-scoped style profile and adaptation APIs."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ class StyleProfile(BaseModel):
 
 
 class StyleProfileResponse(BaseModel):
-    """Wrapper returned by GET /api/style."""
+    """Wrapper returned by the character style profile endpoint."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -97,6 +97,7 @@ class StyleChangeEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(description="Style change event identifier (UUID).")
+    character_id: str = Field(description="Character the style change belongs to.")
     created_at: datetime = Field(description="When the change event was recorded.")
     trigger: StyleTrigger = Field(description="What caused the style change.")
     reason: str = Field(description="Human-readable reason for the change.")
@@ -126,7 +127,7 @@ class StyleChangeEvent(BaseModel):
 
 
 class StyleHistoryResponse(BaseModel):
-    """Wrapper returned by GET /api/style/history (newest first)."""
+    """Wrapper returned by the character style history endpoint (newest first)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -137,7 +138,7 @@ class StyleHistoryResponse(BaseModel):
 
 
 class StyleFeedbackRequest(BaseModel):
-    """Request body for POST /api/style/feedback."""
+    """Request body for character style feedback."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -163,7 +164,7 @@ class StyleAppliedChange(BaseModel):
 
 
 class StyleFeedbackResponse(BaseModel):
-    """Response returned by POST /api/style/feedback."""
+    """Response returned by character style feedback."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -179,7 +180,7 @@ class StyleFeedbackResponse(BaseModel):
 
 
 class StyleRequestRequest(BaseModel):
-    """Request body for POST /api/style/requests."""
+    """Request body for an explicit character style request."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -190,7 +191,7 @@ class StyleRequestRequest(BaseModel):
 
 
 class StyleRequestResponse(BaseModel):
-    """Response returned by POST /api/style/requests."""
+    """Response returned by an explicit character style request."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -208,7 +209,7 @@ class StyleRequestResponse(BaseModel):
 
 
 class StyleResetEvent(BaseModel):
-    """Summary of the reset event returned by POST /api/style/reset."""
+    """Summary of a style reset event."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -221,7 +222,7 @@ class StyleResetEvent(BaseModel):
 
 
 class StyleResetResponse(BaseModel):
-    """Response returned by POST /api/style/reset."""
+    """Response returned by a character style reset."""
 
     model_config = ConfigDict(extra="forbid")
 

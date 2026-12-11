@@ -1,4 +1,4 @@
-"""Pydantic schemas for the read-only mood API (GET /api/mood, /api/mood/journal)."""
+"""Pydantic schemas for the character-scoped read-only mood API."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ class MoodState(BaseModel):
 
 
 class MoodStateResponse(BaseModel):
-    """Wrapper returned by GET /api/mood."""
+    """Wrapper returned by the character mood endpoint."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -55,7 +55,7 @@ class MoodStateResponse(BaseModel):
 
 
 class EmotionLogEntry(BaseModel):
-    """One journal row for a single axis change (GET /api/mood/journal item)."""
+    """One journal row for a single axis change in the mood journal."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -79,7 +79,7 @@ class EmotionLogEntry(BaseModel):
 
 
 class MoodJournalResponse(BaseModel):
-    """Wrapper returned by GET /api/mood/journal (newest-first items)."""
+    """Wrapper returned by the character mood journal endpoint (newest-first)."""
 
     model_config = ConfigDict(extra="forbid")
 

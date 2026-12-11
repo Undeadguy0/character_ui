@@ -74,9 +74,9 @@ async def _seed_story_event(
     participants: list[str] | None = None,
 ) -> StoryEvent:
     """Insert a deterministic StoryEvent row for API tests."""
+    _ = conversation_id
     event = StoryEvent(
         character_id=character_id,
-        conversation_id=conversation_id,
         happened_at=happened_at,
         gap_start_at=gap_start_at,
         gap_end_at=gap_end_at,

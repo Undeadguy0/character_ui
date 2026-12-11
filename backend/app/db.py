@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+from sqlalchemy import event
 from sqlalchemy.engine.url import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncAttrs,
@@ -43,6 +44,15 @@ def create_engine() -> AsyncEngine:
 
 engine: AsyncEngine = create_engine()
 
+
+@event.listens_for(engine.sync_engine, "connect")
+def _set_sqlite_pragma(dbapi_connection: object, _connection_record: object) -> None:
+    """Enable SQLite foreign key enforcement for each connection."""
+    cursor = dbapi_connection.cursor()  # type: ignore[attr-defined]
+    cursor.execute("PRAGMA foreign_keys=ON")
+    cursor.close()
+
+
 async_session_factory: async_sessionmaker[AsyncSession] = async_sessionmaker(
     engine,
     class_=AsyncSession,
@@ -51,7 +61,17 @@ async_session_factory: async_sessionmaker[AsyncSession] = async_sessionmaker(
 
 
 async def init_db() -> None:
-    """Create all tables registered on Base.metadata."""
+    """Initialize database schema for local runtime.
+
+    Feature 008 uses Alembic as the source of truth for schema evolution.
+    This startup helper keeps ``create_all()`` as a pragmatic fallback for fresh
+    local databases and for tests that build schema directly, so the app remains
+    runnable before/without applying migrations manually. It does not seed
+    domain data and must not recreate deleted characters.
+
+    For an existing database with Alembic revisions, apply migrations with
+    ``alembic upgrade head`` (from ``backend/``) before relying on new schema.
+    """
     # Import models so all ORM tables are registered on Base.metadata.
     import app.models  # noqa: F401
 

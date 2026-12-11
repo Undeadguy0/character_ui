@@ -48,6 +48,7 @@ async def list_memory_facts(
     items = [
         MemoryFactSchema(
             id=fact.id,
+            character_id=fact.character_id,
             subject_type=fact.subject_type.value,
             subject_name=fact.subject_name,
             content=fact.content,

@@ -252,12 +252,14 @@ class MemoryService:
         """Load relevant facts and summary for prompt assembly.
 
         This method is read-only. On failure it returns an empty context.
+        ``conversation_id`` is accepted for backward compatibility and ignored:
+        memory is character-scoped.
         """
+        _ = conversation_id
         try:
             facts = await self.list_active_facts(
                 session,
                 character_id=character_id,
-                conversation_id=conversation_id,
                 limit=MAX_MEMORY_FACT_LIMIT,
             )
             selected = self.select_relevant_facts(
@@ -269,7 +271,6 @@ class MemoryService:
             summary = await self.get_summary(
                 session,
                 character_id=character_id,
-                conversation_id=conversation_id,
             )
             return MemoryContext(
                 facts=selected,
@@ -293,13 +294,16 @@ class MemoryService:
         conversation_id: str = DEFAULT_CONVERSATION_ID,
         limit: int = 100,
     ) -> list[MemoryFact]:
-        """Return active facts newest-first for a character/conversation scope."""
+        """Return active facts newest-first for a character scope.
+
+        ``conversation_id`` is accepted for backward compatibility and ignored.
+        """
+        _ = conversation_id
         safe_limit = min(max(limit, 1), MAX_MEMORY_FACT_LIMIT)
         stmt = (
             select(MemoryFact)
             .where(
                 MemoryFact.character_id == character_id,
-                MemoryFact.conversation_id == conversation_id,
                 MemoryFact.is_active.is_(True),
             )
             .order_by(MemoryFact.last_seen_at.desc(), MemoryFact.updated_at.desc())
@@ -315,13 +319,14 @@ class MemoryService:
         character_id: str,
         conversation_id: str = DEFAULT_CONVERSATION_ID,
     ) -> ConversationSummary | None:
-        """Return the current conversation summary for scope, if any."""
+        """Return the current conversation summary for scope, if any.
+
+        ``conversation_id`` is accepted for backward compatibility and ignored.
+        """
+        _ = conversation_id
         stmt = (
             select(ConversationSummary)
-            .where(
-                ConversationSummary.character_id == character_id,
-                ConversationSummary.conversation_id == conversation_id,
-            )
+            .where(ConversationSummary.character_id == character_id)
             .limit(1)
         )
         return await session.scalar(stmt)
@@ -338,9 +343,11 @@ class MemoryService:
     ) -> MemoryFact | None:
         """Create or update an active fact using the uniqueness key.
 
-        Dedupe key is (character_id, conversation_id, subject_type,
-        normalized subject_name, fact_key) among active rows.
+        Dedupe key is (character_id, subject_type, normalized subject_name,
+        fact_key) among active rows. ``conversation_id`` is accepted for backward
+        compatibility and ignored: memory is character-scoped.
         """
+        _ = conversation_id
         try:
             moment = _ensure_utc(now or datetime.now(UTC))
             normalized_name = self.normalize_subject_name(candidate.subject_name)
@@ -352,7 +359,6 @@ class MemoryService:
             existing = await self._find_active_fact(
                 session,
                 character_id=character_id,
-                conversation_id=conversation_id,
                 subject_type=candidate.subject_type,
                 subject_name=normalized_name,
                 fact_key=normalized_key,
@@ -373,7 +379,6 @@ class MemoryService:
 
             fact = MemoryFact(
                 character_id=character_id,
-                conversation_id=conversation_id,
                 subject_type=candidate.subject_type,
                 subject_name=normalized_name,
                 fact_key=normalized_key,
@@ -404,12 +409,14 @@ class MemoryService:
         character_id: str | None = None,
         conversation_id: str | None = None,
     ) -> bool:
-        """Delete a fact by id. Returns ``False`` when no matching fact exists."""
+        """Delete a fact by id. Returns ``False`` when no matching fact exists.
+
+        ``conversation_id`` is accepted for backward compatibility and ignored.
+        """
+        _ = conversation_id
         stmt = select(MemoryFact).where(MemoryFact.id == fact_id)
         if character_id is not None:
             stmt = stmt.where(MemoryFact.character_id == character_id)
-        if conversation_id is not None:
-            stmt = stmt.where(MemoryFact.conversation_id == conversation_id)
         fact = await session.scalar(stmt.limit(1))
         if fact is None:
             return False
@@ -434,13 +441,14 @@ class MemoryService:
         When ``summary_text`` is provided, it is persisted directly. Otherwise the
         method attempts LLM-based refresh from ``previous_summary`` and ``messages``.
         On invalid/failed LLM output the existing summary is left unchanged.
+        ``conversation_id`` is accepted for backward compatibility and ignored.
         """
+        _ = conversation_id
         try:
             moment = _ensure_utc(now or datetime.now(UTC))
             existing = await self.get_summary(
                 session,
                 character_id=character_id,
-                conversation_id=conversation_id,
             )
 
             resolved_summary = self._normalize_summary_text(summary_text)
@@ -479,7 +487,6 @@ class MemoryService:
             if existing is None:
                 existing = ConversationSummary(
                     character_id=character_id,
-                    conversation_id=conversation_id,
                     summary_text=resolved_summary,
                     covered_until_message_id=next_covered_until,
                     covered_message_count=next_count,
@@ -520,7 +527,9 @@ class MemoryService:
 
         Safe no-op on any failure: logs and returns without raising.
         Callers (chat path) must not depend on this succeeding.
+        ``conversation_id`` is accepted for backward compatibility and ignored.
         """
+        _ = conversation_id
         try:
             moment = _ensure_utc(now or datetime.now(UTC))
 
@@ -538,7 +547,7 @@ class MemoryService:
                         await self.upsert_fact(
                             session,
                             character_id=character_id,
-                            conversation_id=conversation_id,
+                            conversation_id=DEFAULT_CONVERSATION_ID,
                             candidate=candidate,
                             source_message_id=user_message_id,
                             now=moment,
@@ -553,7 +562,6 @@ class MemoryService:
                 existing_summary = await self.get_summary(
                     session,
                     character_id=character_id,
-                    conversation_id=conversation_id,
                 )
                 new_messages: list[dict[str, str]] = [
                     {"role": "user", "content": user_message},
@@ -576,7 +584,6 @@ class MemoryService:
                     await self.refresh_summary(
                         session,
                         character_id=character_id,
-                        conversation_id=conversation_id,
                         previous_summary=(
                             existing_summary.summary_text if existing_summary else None
                         ),
@@ -739,16 +746,16 @@ class MemoryService:
         session: AsyncSession,
         *,
         character_id: str,
-        conversation_id: str,
+        conversation_id: str = DEFAULT_CONVERSATION_ID,
         subject_type: MemorySubjectType,
         subject_name: str,
         fact_key: str,
     ) -> MemoryFact | None:
+        _ = conversation_id
         stmt = (
             select(MemoryFact)
             .where(
                 MemoryFact.character_id == character_id,
-                MemoryFact.conversation_id == conversation_id,
                 MemoryFact.subject_type == subject_type,
                 MemoryFact.subject_name == subject_name,
                 MemoryFact.fact_key == fact_key,

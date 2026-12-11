@@ -1,4 +1,4 @@
-"""Pydantic schemas for RSS news sources, cached news items, and refresh API."""
+"""Pydantic schemas for character-scoped RSS news sources and cached news items."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ class NewsItem(BaseModel):
 
 
 class NewsListResponse(BaseModel):
-    """Wrapper returned by GET /api/news."""
+    """Wrapper returned by the character news list endpoint."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -46,7 +46,7 @@ class NewsListResponse(BaseModel):
 
 
 class NewsRefreshRequest(BaseModel):
-    """Optional request body for POST /api/news/refresh."""
+    """Optional request body for a character news refresh."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -81,7 +81,7 @@ class NewsRefreshSourceStatus(BaseModel):
 
 
 class NewsRefreshResponse(BaseModel):
-    """Result returned by POST /api/news/refresh."""
+    """Result returned by a character news refresh."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -130,7 +130,7 @@ class NewsSource(BaseModel):
 
 
 class NewsSourceListResponse(BaseModel):
-    """Wrapper returned by GET /api/news/sources."""
+    """Wrapper returned by the character news source list endpoint."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -138,7 +138,7 @@ class NewsSourceListResponse(BaseModel):
 
 
 class NewsSourceCreateRequest(BaseModel):
-    """Request body for POST /api/news/sources."""
+    """Request body for creating a character news source."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -159,7 +159,7 @@ class NewsSourceCreateRequest(BaseModel):
 
 
 class NewsSourceUpdateRequest(BaseModel):
-    """Request body for PATCH /api/news/sources/{source_id}."""
+    """Request body for updating a character news source."""
 
     model_config = ConfigDict(extra="forbid")
 

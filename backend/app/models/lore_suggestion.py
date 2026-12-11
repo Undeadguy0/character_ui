@@ -5,12 +5,15 @@ from __future__ import annotations
 import enum
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import JSON, DateTime, Enum, ForeignKey, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import JSON, DateTime, Enum, ForeignKey, Index, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
+
+if TYPE_CHECKING:
+    from app.models.character import CharacterProfile
 
 
 class LoreSuggestionStatus(enum.StrEnum):
@@ -33,6 +36,14 @@ class LoreSuggestion(Base):
     """A user-reviewed lore/profile update proposal for a character."""
 
     __tablename__ = "lore_suggestions"
+    __table_args__ = (
+        Index(
+            "ix_lore_suggestions_character_status_created_at",
+            "character_id",
+            "status",
+            "created_at",
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
     character_id: Mapped[str] = mapped_column(
@@ -64,3 +75,8 @@ class LoreSuggestion(Base):
         nullable=True,
     )
     applied_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+    character: Mapped[CharacterProfile] = relationship(
+        "CharacterProfile",
+        back_populates="lore_suggestions",
+    )

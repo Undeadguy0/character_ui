@@ -43,15 +43,15 @@
 
 ### Wave 2.1 (parallel)
 
-- [ ] T004 [P] Extend `CharacterProfile` and add `Conversation`/`CharacterFriend`/`LoreSuggestion` ORM models in `backend/app/models/character.py`, `backend/app/models/conversation.py`, `backend/app/models/character_friend.py`, `backend/app/models/lore_suggestion.py`, and export them in `backend/app/models/__init__.py` (fields/constraints per `data-model.md`)
-- [ ] T005 [P] Update existing ORM relations/scope for character context in `backend/app/models/message.py`, `backend/app/models/memory.py`, `backend/app/models/story.py`, `backend/app/models/mood.py`, `backend/app/models/emotion_log.py`, `backend/app/models/news.py`, `backend/app/models/style.py` (conversation FK for messages; character-scope uniqueness for memory facts/summaries; story character-scope; cascade-safe FKs/indexes)
-- [ ] T006 [P] Create Alembic revision(s) for Feature 008 in `backend/alembic/versions/*_008_multi_character_conversations.py` (add tables/columns, SQLite batch rebuilds, migrate default character -> conversation id=`default`, preserve existing message rows)
+- [X] T004 [P] Extend `CharacterProfile` and add `Conversation`/`CharacterFriend`/`LoreSuggestion` ORM models in `backend/app/models/character.py`, `backend/app/models/conversation.py`, `backend/app/models/character_friend.py`, `backend/app/models/lore_suggestion.py`, and export them in `backend/app/models/__init__.py` (fields/constraints per `data-model.md`)
+- [X] T005 [P] Update existing ORM relations/scope for character context in `backend/app/models/message.py`, `backend/app/models/memory.py`, `backend/app/models/story.py`, `backend/app/models/mood.py`, `backend/app/models/emotion_log.py`, `backend/app/models/news.py`, `backend/app/models/style.py` (conversation FK for messages; character-scope uniqueness for memory facts/summaries; story character-scope; cascade-safe FKs/indexes)
+- [X] T006 [P] Create Alembic revision(s) for Feature 008 in `backend/alembic/versions/*_008_multi_character_conversations.py` (add tables/columns, SQLite batch rebuilds, migrate default character -> conversation id=`default`, preserve existing message rows)
 
 ### Wave 2.2 (parallel, after 2.1)
 
-- [ ] T007 [P] Update DB/bootstrap lifecycle in `backend/app/db.py`, `backend/app/main.py`, `backend/app/services/character_bootstrap.py` (Alembic-compatible startup, no silent recreation of deleted default character, zero-characters state allowed)
-- [ ] T008 [P] Add shared context/lookup helpers in `backend/app/dependencies.py`, `backend/app/services/character_service.py`, `backend/app/services/conversation_service.py` (get character/conversation or 404, character-conversation ownership checks, explicit cascade delete helpers)
-- [ ] T009 [P] Update base schemas for new context in `backend/app/schemas/chat.py`, `backend/app/schemas/character.py`, `backend/app/schemas/conversation.py`, `backend/app/schemas/memory.py`, `backend/app/schemas/news.py`, `backend/app/schemas/story.py`, `backend/app/schemas/style.py`, `backend/app/schemas/mood.py` (IDs/context fields; no secret fields)
+- [X] T007 [P] Update DB/bootstrap lifecycle in `backend/app/db.py`, `backend/app/main.py`, `backend/app/services/character_bootstrap.py` (Alembic-compatible startup, no silent recreation of deleted default character, zero-characters state allowed)
+- [X] T008 [P] Add shared context/lookup helpers in `backend/app/dependencies.py`, `backend/app/services/character_service.py`, `backend/app/services/conversation_service.py` (get character/conversation or 404, character-conversation ownership checks, explicit cascade delete helpers)
+- [X] T009 [P] Update base schemas for new context in `backend/app/schemas/chat.py`, `backend/app/schemas/character.py`, `backend/app/schemas/conversation.py`, `backend/app/schemas/memory.py`, `backend/app/schemas/news.py`, `backend/app/schemas/story.py`, `backend/app/schemas/style.py`, `backend/app/schemas/mood.py` (IDs/context fields; no secret fields)
 
 **Checkpoint**: Migration applies; models/schemas load; no runtime path force-creates deleted default character.
 

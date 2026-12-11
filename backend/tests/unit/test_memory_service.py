@@ -31,7 +31,6 @@ def make_memory_fact(
     updated_at: datetime | None = None,
     last_seen_at: datetime | None = None,
     character_id: str = "char-1",
-    conversation_id: str = "default",
 ) -> MemoryFact:
     """Create a MemoryFact ORM instance for deterministic selection tests."""
     now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
@@ -41,7 +40,6 @@ def make_memory_fact(
     return MemoryFact(
         id=fact_id,
         character_id=character_id,
-        conversation_id=conversation_id,
         subject_type=subject_type,
         subject_name=subject_name,
         fact_key=fact_key,

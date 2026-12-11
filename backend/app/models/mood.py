@@ -21,7 +21,7 @@ class MoodState(Base):
 
     character_id: Mapped[str] = mapped_column(
         String(64),
-        ForeignKey("character_profiles.id"),
+        ForeignKey("character_profiles.id", ondelete="CASCADE"),
         primary_key=True,
     )
     joy: Mapped[float] = mapped_column(Float(), nullable=False)

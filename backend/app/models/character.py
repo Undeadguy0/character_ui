@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, Float, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
+
+if TYPE_CHECKING:
+    from app.models.character_friend import CharacterFriend
+    from app.models.conversation import Conversation
+    from app.models.lore_suggestion import LoreSuggestion
 
 DEFAULT_CHARACTER_ID = "default"
 
@@ -28,6 +34,10 @@ class CharacterProfile(Base):
     )
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     system_prompt: Mapped[str] = mapped_column(Text(), nullable=False)
+    backstory: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    lore: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
     baseline_joy: Mapped[float] = mapped_column(Float(), nullable=False)
     baseline_anger: Mapped[float] = mapped_column(Float(), nullable=False)
@@ -74,4 +84,20 @@ class CharacterProfile(Base):
         nullable=False,
         default=_utcnow,
         onupdate=_utcnow,
+    )
+
+    conversations: Mapped[list[Conversation]] = relationship(
+        "Conversation",
+        back_populates="character",
+        cascade="all, delete-orphan",
+    )
+    friends: Mapped[list[CharacterFriend]] = relationship(
+        "CharacterFriend",
+        back_populates="character",
+        cascade="all, delete-orphan",
+    )
+    lore_suggestions: Mapped[list[LoreSuggestion]] = relationship(
+        "LoreSuggestion",
+        back_populates="character",
+        cascade="all, delete-orphan",
     )

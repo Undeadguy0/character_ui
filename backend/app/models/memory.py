@@ -12,6 +12,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     Float,
+    ForeignKey,
     Index,
     Integer,
     String,
@@ -21,7 +22,6 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
-from app.models.message import DEFAULT_CONVERSATION_ID
 
 
 class MemorySubjectType(enum.StrEnum):
@@ -50,7 +50,6 @@ class MemoryFact(Base):
         Index(
             "uq_memory_facts_active_dedupe",
             "character_id",
-            "conversation_id",
             "subject_type",
             "subject_name",
             "fact_key",
@@ -68,11 +67,10 @@ class MemoryFact(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
-    character_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    conversation_id: Mapped[str] = mapped_column(
+    character_id: Mapped[str] = mapped_column(
         String(64),
+        ForeignKey("character_profiles.id", ondelete="CASCADE"),
         nullable=False,
-        default=DEFAULT_CONVERSATION_ID,
         index=True,
     )
     subject_type: Mapped[MemorySubjectType] = mapped_column(
@@ -84,7 +82,11 @@ class MemoryFact(Base):
     content: Mapped[str] = mapped_column(Text(), nullable=False)
     importance: Mapped[float] = mapped_column(Float(), nullable=False)
     confidence: Mapped[float | None] = mapped_column(Float(), nullable=True)
-    source_message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    source_message_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("messages.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     is_active: Mapped[bool] = mapped_column(Boolean(), nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -110,9 +112,8 @@ class ConversationSummary(Base):
     __tablename__ = "conversation_summaries"
     __table_args__ = (
         Index(
-            "uq_conversation_summaries_scope",
+            "uq_conversation_summaries_character_id",
             "character_id",
-            "conversation_id",
             unique=True,
         ),
         CheckConstraint(
@@ -122,16 +123,16 @@ class ConversationSummary(Base):
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
-    character_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    conversation_id: Mapped[str] = mapped_column(
+    character_id: Mapped[str] = mapped_column(
         String(64),
+        ForeignKey("character_profiles.id", ondelete="CASCADE"),
         nullable=False,
-        default=DEFAULT_CONVERSATION_ID,
         index=True,
     )
     summary_text: Mapped[str] = mapped_column(Text(), nullable=False)
     covered_until_message_id: Mapped[str | None] = mapped_column(
         String(36),
+        ForeignKey("messages.id", ondelete="SET NULL"),
         nullable=True,
     )
     covered_message_count: Mapped[int] = mapped_column(Integer(), nullable=False)

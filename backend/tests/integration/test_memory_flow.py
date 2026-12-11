@@ -337,7 +337,6 @@ async def test_memory_extraction_failure_does_not_block_reply_or_corrupt_memory(
             MemoryFact(
                 id=seeded_fact_id,
                 character_id=DEFAULT_CHARACTER_ID,
-                conversation_id=DEFAULT_CONVERSATION_ID,
                 subject_type=MemorySubjectType.USER,
                 subject_name="Алексей",
                 fact_key="favorite_color",
@@ -435,7 +434,6 @@ async def _seed_memory_fact(
     fact = MemoryFact(
         id=fact_id,
         character_id=DEFAULT_CHARACTER_ID,
-        conversation_id=DEFAULT_CONVERSATION_ID,
         subject_type=subject_type,
         subject_name=subject_name,
         fact_key=fact_key,

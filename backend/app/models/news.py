@@ -56,7 +56,7 @@ class NewsSource(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
     character_id: Mapped[str] = mapped_column(
         String(64),
-        ForeignKey("character_profiles.id"),
+        ForeignKey("character_profiles.id", ondelete="CASCADE"),
         nullable=False,
     )
     name: Mapped[str] = mapped_column(String(256), nullable=False)
@@ -118,12 +118,12 @@ class NewsItem(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
     source_id: Mapped[str] = mapped_column(
         String(36),
-        ForeignKey("news_sources.id"),
+        ForeignKey("news_sources.id", ondelete="CASCADE"),
         nullable=False,
     )
     character_id: Mapped[str] = mapped_column(
         String(64),
-        ForeignKey("character_profiles.id"),
+        ForeignKey("character_profiles.id", ondelete="CASCADE"),
         nullable=False,
     )
     external_id: Mapped[str | None] = mapped_column(String(512), nullable=True)

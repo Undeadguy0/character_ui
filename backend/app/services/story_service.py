@@ -407,12 +407,13 @@ class StoryService:
         """Return True when this gap was already processed for the character.
 
         Idempotency guard for story generation. A gap is considered processed when
-        a ``StoryEvent`` already exists for the same character/conversation and
-        ``gap_end_at`` (and ``gap_start_at`` when provided).
+        a ``StoryEvent`` already exists for the same character and ``gap_end_at``
+        (and ``gap_start_at`` when provided). ``conversation_id`` is accepted for
+        backward compatibility and ignored: stories are character-scoped.
         """
+        _ = conversation_id
         conditions = [
             StoryEvent.character_id == character_id,
-            StoryEvent.conversation_id == conversation_id,
             StoryEvent.gap_end_at == _ensure_utc(gap_end_at),
         ]
         if gap_start_at is not None:
@@ -432,15 +433,14 @@ class StoryService:
 
         Ordering is ``happened_at ASC, created_at ASC`` as required by the
         stories timeline contract. ``limit`` is clamped to
-        ``[1, MAX_STORY_LIST_LIMIT]``.
+        ``[1, MAX_STORY_LIST_LIMIT]``. ``conversation_id`` is accepted for
+        backward compatibility and ignored: stories are character-scoped.
         """
+        _ = conversation_id
         safe_limit = self._clamp_limit(limit)
         stmt = (
             select(StoryEvent)
-            .where(
-                StoryEvent.character_id == character_id,
-                StoryEvent.conversation_id == conversation_id,
-            )
+            .where(StoryEvent.character_id == character_id)
             .order_by(StoryEvent.happened_at.asc(), StoryEvent.created_at.asc())
             .limit(safe_limit)
         )
@@ -1056,14 +1056,17 @@ class StoryService:
         self,
         *,
         character_id: str,
-        conversation_id: str,
+        conversation_id: str = DEFAULT_CONVERSATION_ID,
     ) -> list[str]:
-        """Return active friend names from memory facts for prompt grounding."""
+        """Return active friend names from memory facts for prompt grounding.
+
+        ``conversation_id`` is accepted for backward compatibility and ignored.
+        """
+        _ = conversation_id
         stmt = (
             select(MemoryFact.subject_name)
             .where(
                 MemoryFact.character_id == character_id,
-                MemoryFact.conversation_id == conversation_id,
                 MemoryFact.subject_type == MemorySubjectType.FRIEND,
                 MemoryFact.is_active.is_(True),
             )
@@ -1178,11 +1181,15 @@ class StoryService:
         candidate: Mapping[str, Any],
         *,
         character_id: str,
-        conversation_id: str,
+        conversation_id: str = DEFAULT_CONVERSATION_ID,
         gap_window: StoryGapWindow,
         known_friends: Sequence[str] = (),
     ) -> StoryEvent | None:
-        """Convert one candidate dict into a valid StoryEvent or None."""
+        """Convert one candidate dict into a valid StoryEvent or None.
+
+        ``conversation_id`` is accepted for backward compatibility and ignored.
+        """
+        _ = conversation_id
         happened_at = _parse_iso_datetime(candidate.get("happened_at"))
         title = _normalize_text(candidate.get("title"))
         content = _normalize_text(candidate.get("content"))
@@ -1207,7 +1214,6 @@ class StoryService:
 
         return StoryEvent(
             character_id=character_id,
-            conversation_id=conversation_id,
             happened_at=clamped,
             gap_start_at=_ensure_utc(gap_window.gap_start_at),
             gap_end_at=_ensure_utc(gap_window.gap_end_at),

@@ -69,7 +69,7 @@ class StyleProfile(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
     character_id: Mapped[str] = mapped_column(
         String(64),
-        ForeignKey("character_profiles.id"),
+        ForeignKey("character_profiles.id", ondelete="CASCADE"),
         nullable=False,
     )
 
@@ -157,7 +157,7 @@ class StyleChangeEvent(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
     character_id: Mapped[str] = mapped_column(
         String(64),
-        ForeignKey("character_profiles.id"),
+        ForeignKey("character_profiles.id", ondelete="CASCADE"),
         nullable=False,
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -167,7 +167,11 @@ class StyleChangeEvent(Base):
     )
     trigger: Mapped[str] = mapped_column(String(32), nullable=False)
     reason: Mapped[str] = mapped_column(Text(), nullable=False)
-    message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    message_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("messages.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     parameter: Mapped[str] = mapped_column(String(64), nullable=False)
     old_value: Mapped[object | None] = mapped_column(JSON(), nullable=True)
     new_value: Mapped[object | None] = mapped_column(JSON(), nullable=True)

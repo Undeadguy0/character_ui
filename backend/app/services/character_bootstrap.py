@@ -1,8 +1,13 @@
-"""Idempotent default character profile and mood seed for app startup.
+"""Explicit default-character seed helper.
 
 The default persona text is seeded from the bundled ``character_system.txt``
 file only when creating the initial ``CharacterProfile``. Runtime reply flow
 must read persona from ``CharacterProfile.system_prompt`` (canonical source).
+
+Runtime startup/request paths must NOT call this implicitly: a deleted default
+character must not be silently recreated and a zero-characters state is valid.
+This helper remains for explicit bootstrap contexts (fresh DB/tests/migration
+compat) and only seeds when there are no characters yet.
 """
 
 from __future__ import annotations
@@ -10,6 +15,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import async_session_factory
@@ -86,10 +92,16 @@ async def ensure_default_character(
     *,
     now: datetime | None = None,
 ) -> None:
-    """Seed the default character profile and baseline mood if missing.
+    """Seed the default character only for an empty, fresh database.
 
-    Idempotent: existing profile and mood rows are left unchanged. When only
-    mood is missing, it is created from the stored profile baselines.
+    Idempotent and migration-safe:
+    - If the default character exists, only missing mood is repaired.
+    - If the default character is missing but other characters exist, do nothing
+      (the default was deleted/replaced and must not be silently recreated).
+    - If no characters exist at all, seed the initial default character.
+
+    Runtime startup must not call this. Chat/request paths should not rely on it
+    to recreate deleted defaults (T022 removes that dependency).
     """
     moment = now if now is not None else datetime.now(UTC)
     if moment.tzinfo is None:
@@ -107,34 +119,41 @@ async def ensure_default_character(
 
 async def _ensure_default_character(session: AsyncSession, *, now: datetime) -> None:
     profile = await session.get(CharacterProfile, DEFAULT_CHARACTER_ID)
-    created_profile = False
-    if profile is None:
-        profile = _build_default_profile(now=now)
-        session.add(profile)
-        created_profile = True
-        logger.info(
-            "Seeded default CharacterProfile id=%s from default persona seed text",
-            DEFAULT_CHARACTER_ID,
-        )
+    if profile is not None:
+        mood = await session.get(MoodState, DEFAULT_CHARACTER_ID)
+        if mood is None:
+            session.add(_build_baseline_mood(profile, now=now))
+            await session.commit()
+            logger.info(
+                "Seeded missing MoodState for existing character_id=%s",
+                DEFAULT_CHARACTER_ID,
+            )
+        else:
+            logger.debug(
+                "Default character id=%s already present; bootstrap skipped",
+                DEFAULT_CHARACTER_ID,
+            )
+        return
 
-    mood = await session.get(MoodState, DEFAULT_CHARACTER_ID)
-    created_mood = False
-    if mood is None:
-        # Flush so FK to character_profiles is visible if we just created it.
-        if created_profile:
-            await session.flush()
-        mood = _build_baseline_mood(profile, now=now)
-        session.add(mood)
-        created_mood = True
+    # Default is missing. Only seed on a truly fresh DB (no characters at all).
+    # This prevents silent recreation when a user deleted/replaced the default.
+    existing_characters = await session.scalar(
+        select(func.count()).select_from(CharacterProfile)
+    )
+    if int(existing_characters or 0) > 0:
         logger.info(
-            "Seeded MoodState for character_id=%s from baselines",
+            "Default character id=%s missing but other characters exist; "
+            "skipping bootstrap (deleted default must not be recreated)",
             DEFAULT_CHARACTER_ID,
         )
+        return
 
-    if created_profile or created_mood:
-        await session.commit()
-    else:
-        logger.debug(
-            "Default character id=%s already present; bootstrap skipped",
-            DEFAULT_CHARACTER_ID,
-        )
+    profile = _build_default_profile(now=now)
+    session.add(profile)
+    await session.flush()
+    session.add(_build_baseline_mood(profile, now=now))
+    await session.commit()
+    logger.info(
+        "Seeded default CharacterProfile id=%s for fresh empty database",
+        DEFAULT_CHARACTER_ID,
+    )

@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
+
+if TYPE_CHECKING:
+    from app.models.character import CharacterProfile
 
 
 def _uuid_str() -> str:
@@ -42,4 +46,9 @@ class Conversation(Base):
         nullable=False,
         default=_utcnow,
         onupdate=_utcnow,
+    )
+
+    character: Mapped[CharacterProfile] = relationship(
+        "CharacterProfile",
+        back_populates="conversations",
     )

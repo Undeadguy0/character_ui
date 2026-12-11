@@ -96,6 +96,7 @@ def _to_history_event(event: StyleChangeEventModel) -> StyleChangeEvent:
     """Map an ORM style change event to the API schema."""
     return StyleChangeEvent(
         id=event.id,
+        character_id=event.character_id,
         created_at=event.created_at,
         trigger=event.trigger,  # type: ignore[arg-type]
         reason=event.reason,

@@ -6,7 +6,7 @@ import enum
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Enum, Float, ForeignKey, String, Text
+from sqlalchemy import DateTime, Enum, Float, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -45,16 +45,20 @@ class EmotionLog(Base):
     """Immutable journal row for one axis change from an applied evaluation."""
 
     __tablename__ = "emotion_log"
+    __table_args__ = (
+        Index("ix_emotion_log_character_id", "character_id"),
+        Index("ix_emotion_log_character_created_at", "character_id", "created_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
     character_id: Mapped[str] = mapped_column(
         String(64),
-        ForeignKey("character_profiles.id"),
+        ForeignKey("character_profiles.id", ondelete="CASCADE"),
         nullable=False,
     )
     message_id: Mapped[str | None] = mapped_column(
         String(36),
-        ForeignKey("messages.id"),
+        ForeignKey("messages.id", ondelete="SET NULL"),
         nullable=True,
     )
     source_type: Mapped[EmotionSourceType] = mapped_column(

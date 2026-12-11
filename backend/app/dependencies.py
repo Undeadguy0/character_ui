@@ -15,8 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 if TYPE_CHECKING:
     from app.services.news_service import NewsService  # type: ignore[import-not-found]
-    from app.services.story_service import StoryService  # type: ignore[import-not-found]
-    from app.services.style_service import StyleService  # type: ignore[import-not-found]
+    from app.services.story_service import (
+        StoryService,  # type: ignore[import-not-found]
+    )
+    from app.services.style_service import (
+        StyleService,  # type: ignore[import-not-found]
+    )
 else:
     # Runtime placeholders so module-level Annotated aliases remain evaluable
     # before the service modules define these classes.
@@ -32,7 +36,9 @@ from app.evaluator.base import EvaluationResult
 from app.evaluator.factory import build_evaluator
 from app.evaluator.fallback import SafeEmotionEvaluator, wrap_evaluator
 from app.llm.client import LLMClient
+from app.services.character_service import CharacterService
 from app.services.chat_service import ChatService
+from app.services.conversation_service import ConversationService
 from app.services.memory_service import MemoryService
 from app.services.mood_service import MoodService
 from app.services.settings_service import SettingsService
@@ -45,7 +51,9 @@ ApplyEvaluationFn = Callable[
 __all__ = [
     "ApplyEvaluationDep",
     "ApplyEvaluationFn",
+    "CharacterServiceDep",
     "ChatServiceDep",
+    "ConversationServiceDep",
     "DbSession",
     "LLMClientDep",
     "MemoryServiceDep",
@@ -57,7 +65,9 @@ __all__ = [
     "StoryServiceDep",
     "StyleServiceDep",
     "get_apply_evaluation",
+    "get_character_service",
     "get_chat_service",
+    "get_conversation_service",
     "get_db",
     "get_llm_client",
     "get_memory_service",
@@ -140,7 +150,9 @@ def get_style_service(
     The StyleService import is local to avoid import-time failure while the
     style_service module does not yet define the class.
     """
-    from app.services.style_service import StyleService  # type: ignore[import-not-found]
+    from app.services.style_service import (
+        StyleService,  # type: ignore[import-not-found]
+    )
 
     return StyleService(session=session)
 
@@ -151,6 +163,20 @@ def get_settings_service(
 ) -> SettingsService:
     """Build a settings service bound to the request DB session and app settings."""
     return SettingsService(session=session, settings=settings)
+
+
+def get_character_service(
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> CharacterService:
+    """Build a character service bound to the request DB session."""
+    return CharacterService(session=session)
+
+
+def get_conversation_service(
+    session: Annotated[AsyncSession, Depends(get_db)],
+) -> ConversationService:
+    """Build a conversation service bound to the request DB session."""
+    return ConversationService(session=session)
 
 
 def get_story_service(
@@ -164,7 +190,9 @@ def get_story_service(
     The StoryService import is local to avoid import-time failure while the
     story_service module is not yet implemented.
     """
-    from app.services.story_service import StoryService  # type: ignore[import-not-found]
+    from app.services.story_service import (
+        StoryService,  # type: ignore[import-not-found]
+    )
 
     return StoryService(
         session=session,
@@ -190,4 +218,8 @@ NewsServiceDep = Annotated[NewsService, Depends(get_news_service)]
 StoryServiceDep = Annotated[StoryService, Depends(get_story_service)]
 StyleServiceDep = Annotated[StyleService, Depends(get_style_service)]
 SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
+CharacterServiceDep = Annotated[CharacterService, Depends(get_character_service)]
+ConversationServiceDep = Annotated[
+    ConversationService, Depends(get_conversation_service)
+]
 ApplyEvaluationDep = Annotated[ApplyEvaluationFn, Depends(get_apply_evaluation)]

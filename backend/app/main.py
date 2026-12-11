@@ -12,14 +12,17 @@ from app.api import chat, memory, mood, news, stories, style
 from app.api import settings as settings_api
 from app.config import get_settings
 from app.db import init_db
-from app.services.character_bootstrap import ensure_default_character
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize database tables and seed the default character on startup."""
+    """Initialize database schema on startup.
+
+    Schema is created/migrated in a migration-compatible way (see ``init_db``).
+    No default character is auto-created here: deleted defaults must not be
+    silently recreated, and a zero-characters state is valid.
+    """
     await init_db()
-    await ensure_default_character()
     yield
 
 

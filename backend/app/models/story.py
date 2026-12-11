@@ -47,14 +47,9 @@ class StoryEvent(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
     character_id: Mapped[str] = mapped_column(
         String(64),
-        ForeignKey("character_profiles.id"),
+        ForeignKey("character_profiles.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
-    )
-    conversation_id: Mapped[str] = mapped_column(
-        String(64),
-        nullable=False,
-        default="default",
     )
     happened_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

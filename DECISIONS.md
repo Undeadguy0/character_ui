@@ -153,3 +153,10 @@
 - **Решено**: `ChatService._run_story_gap_generation_safe()` использует `StoryService.get_prompt_timeline_context(...)` (вместо сырого `list_timeline()`) и передаёт dict с `items` + `instruction` в `build_reply_messages(stories=...)`. Это wiring-правка для фактического применения trust/interest disclosure/instruction (T021/T022) без изменения публичного API `/api/stories`.
 - **Почему**: без wiring trust/interest правила не попадали бы в prompt; изменение ограничено chat_service и сохраняет fail-safe поведение.
 - **Затрагивает**: `backend/app/services/chat_service.py`, `backend/app/services/story_service.py`, `backend/app/services/prompt_builder.py`.
+
+## 2026-12-11: Минимальный compat-fix после Phase 2 моделей (Feature 008)
+
+- **Решение:** После T004/T005 (смена scope моделей: memory/summary/story стали character-scope, `conversation_id` убран из ORM этих моделей) выполнить минимальный compatibility-fix в `memory_service.py`/`story_service.py` и затронутых memory/story тестах/роутерах схем, чтобы фаза 2 прошла gate (`pytest/ruff/mypy`) без полного рефактора.
+- **Причина:** План tasks.md переносит полный рефактор сервисов/тестов на T028/T029/T043, но правило оркестрации требует зелёные проверки после каждой фазы. Вариант выбран пользователем (option 1).
+- **Затронутые файлы:** `backend/app/services/memory_service.py`, `backend/app/services/story_service.py`, `backend/app/api/memory.py`, `backend/app/api/style.py`, `backend/tests/unit/test_memory_service.py`, `backend/tests/unit/test_story_service.py`, `backend/tests/integration/test_memory_flow.py`, `backend/tests/integration/test_story_api.py`, `backend/tests/integration/test_story_failure_safe.py`, `backend/tests/integration/test_story_generation_flow.py`.
+- **Следствие:** Полный character/conversation рефактор и обновление контрактов остаются за T028/T029/T043 и последующими фазами.

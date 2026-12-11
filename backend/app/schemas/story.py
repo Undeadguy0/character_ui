@@ -1,4 +1,4 @@
-"""Pydantic schemas for the character life stories timeline API."""
+"""Pydantic schemas for the character-scoped life stories timeline API."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ class StoryEvent(BaseModel):
 
 
 class StoryTimelineResponse(BaseModel):
-    """Wrapper returned by GET /api/stories."""
+    """Wrapper returned by the character stories timeline endpoint."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -56,7 +56,7 @@ class StoryTimelineResponse(BaseModel):
 
 
 class StoryGenerateRequest(BaseModel):
-    """Optional request body for POST /api/stories/generate."""
+    """Optional request body for character story generation."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -70,7 +70,7 @@ class StoryGenerateRequest(BaseModel):
 
 
 class StoryGenerateResponse(BaseModel):
-    """Result returned by POST /api/stories/generate."""
+    """Result returned by character story generation."""
 
     model_config = ConfigDict(extra="forbid")
 

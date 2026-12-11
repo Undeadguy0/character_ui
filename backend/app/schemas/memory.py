@@ -1,4 +1,4 @@
-"""Pydantic schemas for the memory facts API (GET/DELETE /api/memory)."""
+"""Pydantic schemas for character-scoped memory facts API."""
 
 from __future__ import annotations
 
@@ -12,11 +12,14 @@ ImportanceValue = Annotated[float, Field(ge=0.0, le=1.0)]
 
 
 class MemoryFact(BaseModel):
-    """Active memory fact returned by the memory API."""
+    """Active character-scoped memory fact returned by the memory API."""
 
     model_config = ConfigDict(extra="forbid")
 
     id: str
+    character_id: str = Field(
+        description="Character that owns this memory fact.",
+    )
     subject_type: MemorySubjectType
     subject_name: str = Field(
         description="Name/label of the subject (user, character, or friend).",
