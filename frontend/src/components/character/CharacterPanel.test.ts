@@ -2,7 +2,7 @@
  * CharacterPanel tests (US2 / T033).
  *
  * Covers: mood panel visibility and hide-show behavior for the emotional
- * background, plus journal slot visibility.
+ * background, journal slot visibility, and character-scoped/no-character states.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -22,12 +22,30 @@ vi.mock('@/api/mood', () => ({
 
 import CharacterPanel from './CharacterPanel.vue'
 import EmotionJournal from './EmotionJournal.vue'
+import { useCharactersStore } from '@/stores/characters'
 import { useMoodStore } from '@/stores/mood'
+import type { Character } from '@/types/character'
 import type { EmotionLogEntry, MoodState } from '@/types/mood'
+
+function makeCharacter(overrides: Partial<Character> = {}): Character {
+  return {
+    id: 'char-1',
+    name: 'Мира',
+    system_prompt: 'Ты Мира.',
+    backstory: 'Живёт у моря.',
+    lore: 'Любит калининградские дворики.',
+    city: 'Калининград',
+    country: 'Россия',
+    friends: [],
+    created_at: '2026-01-01T09:00:00.000Z',
+    updated_at: '2026-01-01T09:00:00.000Z',
+    ...overrides,
+  }
+}
 
 function makeMood(overrides: Partial<MoodState> = {}): MoodState {
   return {
-    character_id: 'mira',
+    character_id: 'char-1',
     values: {
       joy: 0.72,
       anger: 0.1,
@@ -45,7 +63,7 @@ function makeJournalEntry(
   partial: Partial<EmotionLogEntry> & Pick<EmotionLogEntry, 'id'>,
 ): EmotionLogEntry {
   return {
-    character_id: 'mira',
+    character_id: 'char-1',
     message_id: 'msg-1',
     source_type: 'user_message',
     axis: 'joy',
@@ -58,9 +76,23 @@ function makeJournalEntry(
   }
 }
 
-function mountPanel(options?: { journalEntries?: EmotionLogEntry[] }) {
+function mountPanel(options?: {
+  journalEntries?: EmotionLogEntry[]
+  character?: Character | null
+}) {
   const pinia = createPinia()
   setActivePinia(pinia)
+
+  const charactersStore = useCharactersStore(pinia)
+  const moodStore = useMoodStore(pinia)
+
+  const character =
+    options && 'character' in options ? options.character : makeCharacter()
+  if (character) {
+    charactersStore.characters = [character]
+    charactersStore.selectedCharacterId = character.id
+    moodStore.setCharacterId(character.id)
+  }
 
   const wrapper = mount(CharacterPanel, {
     global: {
@@ -73,8 +105,7 @@ function mountPanel(options?: { journalEntries?: EmotionLogEntry[] }) {
       : undefined,
   })
 
-  const moodStore = useMoodStore(pinia)
-  return { wrapper, moodStore, pinia }
+  return { wrapper, moodStore, charactersStore, pinia }
 }
 
 function findButtonByText(wrapper: ReturnType<typeof mount>, pattern: RegExp) {
@@ -86,6 +117,17 @@ describe('CharacterPanel', () => {
     setActivePinia(createPinia())
     getMoodMock.mockReset()
     listMoodJournalMock.mockReset()
+  })
+
+  it('shows no-character-selected state when no character is selected', () => {
+    const { wrapper } = mountPanel({ character: null })
+
+    expect(wrapper.text()).toContain('Персонаж не выбран')
+    expect(wrapper.text()).toContain(
+      'Выберите персонажа из списка, чтобы увидеть его профиль, настроение и историю.',
+    )
+    expect(wrapper.text()).toContain('Выберите персонажа, чтобы увидеть настроение.')
+    expect(wrapper.find('[role="meter"][aria-label="Уровень настроения"]').exists()).toBe(false)
   })
 
   it('shows mood summary panel when mood is loaded', async () => {
@@ -108,9 +150,10 @@ describe('CharacterPanel', () => {
     // No empty/error status should be shown when mood is present.
     expect(wrapper.text()).not.toContain('Настроение появится после первого разговора')
     expect(wrapper.text()).not.toContain('Настроение пока недоступно')
+    expect(wrapper.text()).not.toContain('Выберите персонажа, чтобы увидеть настроение.')
   })
 
-  it('shows an empty status when no mood is available', () => {
+  it('shows an empty status when selected character has no mood yet', () => {
     const { wrapper } = mountPanel()
 
     expect(wrapper.text()).toContain('Настроение появится после первого разговора')

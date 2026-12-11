@@ -19,8 +19,26 @@ vi.mock('@/api/memory', () => ({
 }))
 
 import MemoryTab from './MemoryTab.vue'
+import { useCharactersStore } from '@/stores/characters'
 import { useMemoryStore } from '@/stores/memory'
+import type { Character } from '@/types/character'
 import type { MemoryFact } from '@/types/memory'
+
+function makeCharacter(overrides: Partial<Character> = {}): Character {
+  return {
+    id: 'char-1',
+    name: 'Мира',
+    system_prompt: 'Ты Мира.',
+    backstory: null,
+    lore: null,
+    city: 'Калининград',
+    country: 'Россия',
+    friends: [],
+    created_at: '2026-01-01T10:00:00.000Z',
+    updated_at: '2026-01-01T10:00:00.000Z',
+    ...overrides,
+  }
+}
 
 function makeFact(overrides: Partial<MemoryFact> = {}): MemoryFact {
   return {
@@ -37,20 +55,25 @@ function makeFact(overrides: Partial<MemoryFact> = {}): MemoryFact {
   }
 }
 
-function mountTab() {
+function mountTab(options: { selectedCharacterId?: string | null } = {}) {
   const pinia = createPinia()
   setActivePinia(pinia)
+
+  const charactersStore = useCharactersStore(pinia)
+  const character = makeCharacter()
+  charactersStore.characters = [character]
+
+  const selectedCharacterId =
+    options.selectedCharacterId === undefined ? character.id : options.selectedCharacterId
+  charactersStore.selectCharacter(selectedCharacterId)
+
   const wrapper = mount(MemoryTab, {
     global: {
       plugins: [pinia],
     },
   })
   const store = useMemoryStore(pinia)
-  return { wrapper, store, pinia }
-}
-
-function findButtonByText(wrapper: ReturnType<typeof mount>, pattern: RegExp) {
-  return wrapper.findAll('button').find((btn) => pattern.test(btn.text()))
+  return { wrapper, store, charactersStore, pinia, character }
 }
 
 describe('MemoryTab', () => {
@@ -60,13 +83,24 @@ describe('MemoryTab', () => {
     deleteMemoryFactMock.mockReset()
   })
 
+  it('shows no-character state when no character is selected', async () => {
+    const { wrapper } = mountTab({ selectedCharacterId: null })
+    await flushPromises()
+
+    expect(listMemoryFactsMock).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Персонаж не выбран')
+    expect(wrapper.text()).toContain('Выберите персонажа, чтобы посмотреть и изменить его память.')
+    expect(wrapper.findAll('.memory-fact')).toHaveLength(0)
+  })
+
   it('shows empty state when there are no facts', async () => {
     listMemoryFactsMock.mockResolvedValue({ items: [] })
 
-    const { wrapper } = mountTab()
+    const { wrapper, character } = mountTab()
     await flushPromises()
 
     expect(listMemoryFactsMock).toHaveBeenCalledTimes(1)
+    expect(listMemoryFactsMock).toHaveBeenCalledWith(character.id, undefined)
     expect(wrapper.text()).toContain('пока нет фактов')
     expect(wrapper.text()).toContain('Когда в разговоре появится что-то важное')
     expect(wrapper.findAll('.memory-fact')).toHaveLength(0)
@@ -79,7 +113,7 @@ describe('MemoryTab', () => {
     listMemoryFactsMock.mockResolvedValue({ items: [fact, otherFact] })
     deleteMemoryFactMock.mockResolvedValue(undefined)
 
-    const { wrapper, store } = mountTab()
+    const { wrapper, store, character } = mountTab()
     await flushPromises()
 
     expect(wrapper.text()).toContain('Живёт в Калининграде')
@@ -93,7 +127,7 @@ describe('MemoryTab', () => {
 
     // Store performs optimistic removal and calls the API.
     expect(deleteMemoryFactMock).toHaveBeenCalledTimes(1)
-    expect(deleteMemoryFactMock).toHaveBeenCalledWith('fact-42')
+    expect(deleteMemoryFactMock).toHaveBeenCalledWith(character.id, 'fact-42')
     expect(store.facts.map((f) => f.id)).toEqual(['fact-99'])
 
     // Deleted fact is gone, the other remains.
@@ -107,8 +141,10 @@ describe('MemoryTab', () => {
     listMemoryFactsMock.mockResolvedValue({ items: [fact] })
     deleteMemoryFactMock.mockRejectedValue(new Error('Network error'))
 
-    const { wrapper } = mountTab()
+    const { wrapper, character } = mountTab()
     await flushPromises()
+
+    expect(listMemoryFactsMock).toHaveBeenCalledWith(character.id, undefined)
 
     const deleteButton = wrapper.find('button[aria-label="Удалить факт: Любит море"]')
     await deleteButton.trigger('click')

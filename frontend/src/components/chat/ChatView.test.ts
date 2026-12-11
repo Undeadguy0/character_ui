@@ -4,70 +4,76 @@
  * Covers: user/character/news_card rendering, typing indicator, error+Retry,
  * no duplicate user message after retry, feedback selected state.
  *
- * ChatView currently reads state from useChatStream; tests mock that boundary
- * so they stay focused on rendering/interaction. T025/T021 may move wiring to
- * Pinia store — keep assertions on visible UI, not internal implementation.
+ * ChatView wraps ChatPanel, which reads state from Pinia stores (characters/chat).
+ * Tests mount with a real Pinia, seed character+conversation selection, mock API
+ * boundaries used by the stores/panel, and assert on visible UI.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, VueWrapper } from '@vue/test-utils'
-import { computed, ref } from 'vue'
+import { flushPromises, mount, VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 
 import type { Message } from '@/types/chat'
+import { useCharactersStore } from '@/stores/characters'
+import { useChatStore } from '@/stores/chat'
 
 const {
-  loadHistoryMock,
+  listMessagesMock,
   sendMessageMock,
-  retryLastFailedMock,
-  dismissNoticeMock,
+  retryReplyMock,
+  openReplyStreamMock,
+  getReplyStreamPathMock,
+  listConversationsMock,
+  createConversationMock,
+  submitStyleFeedbackMock,
 } = vi.hoisted(() => ({
-  loadHistoryMock: vi.fn(),
+  listMessagesMock: vi.fn(),
   sendMessageMock: vi.fn(),
-  retryLastFailedMock: vi.fn(),
-  dismissNoticeMock: vi.fn(),
+  retryReplyMock: vi.fn(),
+  openReplyStreamMock: vi.fn(),
+  getReplyStreamPathMock: vi.fn(
+    (conversationId: string, messageId: string) =>
+      `/api/conversations/${conversationId}/messages/${messageId}/reply/stream`,
+  ),
+  listConversationsMock: vi.fn(),
+  createConversationMock: vi.fn(),
+  submitStyleFeedbackMock: vi.fn(),
 }))
 
-type ChatStreamState = {
-  messages: ReturnType<typeof ref<Message[]>>
-  isTyping: ReturnType<typeof ref<boolean>>
-  isBusy: ReturnType<typeof ref<boolean>>
-  errorMessage: ReturnType<typeof ref<string | null>>
-  noticeMessage: ReturnType<typeof ref<string | null>>
-}
+vi.mock('@/api/chat', () => ({
+  listMessages: listMessagesMock,
+  sendMessage: sendMessageMock,
+  retryReply: retryReplyMock,
+  openReplyStream: openReplyStreamMock,
+  getReplyStreamPath: getReplyStreamPathMock,
+}))
 
-let streamState: ChatStreamState
+vi.mock('@/api/conversations', () => ({
+  listConversations: listConversationsMock,
+  createConversation: createConversationMock,
+}))
 
-function resetStreamState(overrides: Partial<{
-  messages: Message[]
-  isTyping: boolean
-  isBusy: boolean
-  errorMessage: string | null
-  noticeMessage: string | null
-}> = {}): void {
-  streamState = {
-    messages: ref(overrides.messages ?? []),
-    isTyping: ref(overrides.isTyping ?? false),
-    isBusy: ref(overrides.isBusy ?? false),
-    errorMessage: ref(overrides.errorMessage ?? null),
-    noticeMessage: ref(overrides.noticeMessage ?? null),
-  }
-}
-
-vi.mock('@/composables/useChatStream', () => ({
-  useChatStream: () => ({
-    messages: streamState.messages,
-    isTyping: streamState.isTyping,
-    isBusy: computed(() => streamState.isBusy.value),
-    errorMessage: computed(() => streamState.errorMessage.value),
-    noticeMessage: streamState.noticeMessage,
-    dismissNotice: dismissNoticeMock,
-    loadHistory: loadHistoryMock,
-    sendMessage: sendMessageMock,
-    retryLastFailed: retryLastFailedMock,
-  }),
+vi.mock('@/api/style', () => ({
+  submitStyleFeedback: submitStyleFeedbackMock,
 }))
 
 import ChatView from './ChatView.vue'
+
+const CHARACTER = {
+  id: 'char-1',
+  name: 'Мира',
+  status: 'active',
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z',
+}
+
+const CONVERSATION = {
+  id: 'conv-1',
+  character_id: 'char-1',
+  title: null,
+  created_at: '2026-01-01T00:00:00.000Z',
+  updated_at: '2026-01-01T00:00:00.000Z',
+}
 
 function makeMessage(
   partial: Partial<Message> & Pick<Message, 'id' | 'role' | 'content'>,
@@ -119,11 +125,62 @@ function makeFictionStoryMessage() {
   } as unknown as Message
 }
 
-async function mountView(): Promise<VueWrapper> {
-  const wrapper = mount(ChatView)
-  // onMounted loadHistory is async; let it settle.
-  await Promise.resolve()
-  await Promise.resolve()
+interface MountOptions {
+  messages?: Message[]
+  isTyping?: boolean
+  error?: string | null
+  notice?: string | null
+  feedbackByMessageId?: Record<
+    string,
+    { message_id: string; selected: 'up' | 'down' | null; pending: boolean; error: string | null }
+  >
+}
+
+async function mountView(options: MountOptions = {}): Promise<VueWrapper> {
+  // ChatPanel watcher loads conversations/history on mount; provide stable responses.
+  listConversationsMock.mockResolvedValue({ items: [CONVERSATION] })
+  listMessagesMock.mockResolvedValue({ messages: options.messages ?? [] })
+
+  const pinia = createPinia()
+  setActivePinia(pinia)
+
+  const charactersStore = useCharactersStore()
+  charactersStore.characters = [CHARACTER as any]
+  charactersStore.selectedCharacterId = CHARACTER.id
+  charactersStore.conversations = [CONVERSATION as any]
+  charactersStore.selectedConversationId = CONVERSATION.id
+
+  const chatStore = useChatStore()
+  // Pre-seed active conversation so selection checks are consistent before watchers settle.
+  chatStore.activeConversationId = CONVERSATION.id
+
+  const wrapper = mount(ChatView, {
+    global: {
+      plugins: [pinia],
+    },
+  })
+
+  await flushPromises()
+  await flushPromises()
+
+  // Watchers reset/load chat state; apply UI-state overrides after mount settles.
+  if (options.messages !== undefined) {
+    chatStore.messages = options.messages as any
+  }
+  if (options.isTyping !== undefined) {
+    chatStore.isTyping = options.isTyping
+  }
+  if (options.error !== undefined) {
+    chatStore.error = options.error
+  }
+  if (options.notice !== undefined) {
+    chatStore.noticeMessage = options.notice
+  }
+  if (options.feedbackByMessageId) {
+    chatStore.feedbackByMessageId = { ...options.feedbackByMessageId } as any
+  }
+
+  await wrapper.vm.$nextTick()
   return wrapper
 }
 
@@ -134,11 +191,17 @@ function findButtonByText(wrapper: VueWrapper, pattern: RegExp): HTMLButtonEleme
 
 describe('ChatView', () => {
   beforeEach(() => {
-    loadHistoryMock.mockReset().mockResolvedValue(undefined)
-    sendMessageMock.mockReset().mockResolvedValue(undefined)
-    retryLastFailedMock.mockReset().mockResolvedValue(undefined)
-    dismissNoticeMock.mockReset()
-    resetStreamState()
+    listMessagesMock.mockReset().mockResolvedValue({ messages: [] })
+    sendMessageMock.mockReset()
+    retryReplyMock.mockReset().mockResolvedValue({
+      message_id: 'u1',
+      stream_url: '/api/conversations/conv-1/messages/u1/reply/stream',
+    })
+    openReplyStreamMock.mockReset()
+    getReplyStreamPathMock.mockClear()
+    listConversationsMock.mockReset().mockResolvedValue({ items: [CONVERSATION] })
+    createConversationMock.mockReset()
+    submitStyleFeedbackMock.mockReset()
   })
 
   afterEach(() => {
@@ -146,7 +209,7 @@ describe('ChatView', () => {
   })
 
   it('renders user and character messages in the timeline', async () => {
-    resetStreamState({
+    const wrapper = await mountView({
       messages: [
         makeMessage({ id: 'u1', role: 'user', content: 'Привет, как дела?' }),
         makeMessage({
@@ -157,8 +220,6 @@ describe('ChatView', () => {
         }),
       ],
     })
-
-    const wrapper = await mountView()
 
     expect(wrapper.text()).toContain('Привет, как дела?')
     expect(wrapper.text()).toContain('Привет! У меня всё спокойно.')
@@ -174,14 +235,13 @@ describe('ChatView', () => {
   })
 
   it('renders a real news card as a distinct timeline item with source link', async () => {
-    resetStreamState({
+    const wrapper = await mountView({
       messages: [
         makeMessage({ id: 'u1', role: 'user', content: 'Что нового в городе?' }),
         makeNewsCardMessage(),
       ],
     })
 
-    const wrapper = await mountView()
     const text = wrapper.text()
 
     expect(text).toContain('Что нового в городе?')
@@ -197,14 +257,12 @@ describe('ChatView', () => {
   })
 
   it('renders a fictional story as distinct from a real news card', async () => {
-    resetStreamState({
+    const wrapper = await mountView({
       messages: [
         makeNewsCardMessage(),
         makeFictionStoryMessage(),
       ],
     })
-
-    const wrapper = await mountView()
 
     const news = wrapper.find('[data-message-kind="news_card"]')
     const story = wrapper.find('[data-message-kind="story"]')
@@ -229,15 +287,12 @@ describe('ChatView', () => {
   })
 
   it('shows typing indicator while character reply is pending', async () => {
-    resetStreamState({
+    const wrapper = await mountView({
       messages: [
         makeMessage({ id: 'u1', role: 'user', content: 'Расскажи что-нибудь' }),
       ],
       isTyping: true,
-      isBusy: true,
     })
-
-    const wrapper = await mountView()
 
     const status = wrapper.find('[role="status"]')
     expect(status.exists()).toBe(true)
@@ -245,7 +300,7 @@ describe('ChatView', () => {
   })
 
   it('shows error and Retry action when reply fails', async () => {
-    resetStreamState({
+    const wrapper = await mountView({
       messages: [
         makeMessage({ id: 'u1', role: 'user', content: 'Привет' }),
         makeMessage({
@@ -257,10 +312,8 @@ describe('ChatView', () => {
           error: { code: 'llm_timeout', message: 'Не удалось получить ответ' },
         }),
       ],
-      errorMessage: 'Не удалось получить ответ. Попробуйте ещё раз.',
+      error: 'Не удалось получить ответ. Попробуйте ещё раз.',
     })
-
-    const wrapper = await mountView()
 
     expect(wrapper.text()).toContain('Не удалось получить ответ')
     const retryButton = findButtonByText(wrapper, /Повторить/i)
@@ -268,7 +321,7 @@ describe('ChatView', () => {
   })
 
   it('retries without duplicating the original user message', async () => {
-    resetStreamState({
+    const wrapper = await mountView({
       messages: [
         makeMessage({ id: 'u1', role: 'user', content: 'Скажи привет' }),
         makeMessage({
@@ -280,10 +333,12 @@ describe('ChatView', () => {
           error: { code: 'llm_error', message: 'Ошибка генерации' },
         }),
       ],
-      errorMessage: 'Ошибка генерации',
+      error: 'Ошибка генерации',
     })
 
-    const wrapper = await mountView()
+    const chatStore = useChatStore()
+    const retryLastFailedSpy = vi.spyOn(chatStore, 'retryLastFailed').mockResolvedValue(undefined)
+
     const userMessagesBefore = wrapper.findAll('[aria-label]').filter((n) =>
       n.attributes('aria-label')?.includes('Сообщение Вы'),
     )
@@ -292,12 +347,12 @@ describe('ChatView', () => {
     const retryButton = findButtonByText(wrapper, /Повторить/i)
     expect(retryButton).toBeTruthy()
     retryButton!.click()
-    await Promise.resolve()
+    await flushPromises()
 
-    expect(retryLastFailedMock).toHaveBeenCalledTimes(1)
+    expect(retryLastFailedSpy).toHaveBeenCalledTimes(1)
 
     // Simulate post-retry state: same user message remains, reply is pending again.
-    streamState.messages.value = [
+    chatStore.messages = [
       makeMessage({ id: 'u1', role: 'user', content: 'Скажи привет' }),
       makeMessage({
         id: 'c1',
@@ -306,8 +361,8 @@ describe('ChatView', () => {
         status: 'pending',
         reply_to_message_id: 'u1',
       }),
-    ]
-    streamState.errorMessage.value = null
+    ] as any
+    chatStore.error = null
     await wrapper.vm.$nextTick()
 
     const userMessagesAfter = wrapper.findAll('[aria-label]').filter((n) =>
@@ -318,23 +373,25 @@ describe('ChatView', () => {
   })
 
   it('shows feedback controls and reflects selected feedback state for a character reply', async () => {
-    resetStreamState({
+    const wrapper = await mountView({
       messages: [
         makeMessage({ id: 'u1', role: 'user', content: 'Как настроение?' }),
-        {
-          ...makeMessage({
-            id: 'c1',
-            role: 'character',
-            content: 'Спокойное, спасибо что спросил.',
-            reply_to_message_id: 'u1',
-          }),
-          // Planned feedback field (T021/T025): selected value persisted per message.
-          feedback: 'up',
-        } as Message & { feedback: 'up' },
+        makeMessage({
+          id: 'c1',
+          role: 'character',
+          content: 'Спокойное, спасибо что спросил.',
+          reply_to_message_id: 'u1',
+        }),
       ],
+      feedbackByMessageId: {
+        c1: {
+          message_id: 'c1',
+          selected: 'up',
+          pending: false,
+          error: null,
+        },
+      },
     })
-
-    const wrapper = await mountView()
 
     const upButton = wrapper.findAll('button').find((btn) => {
       const label = (btn.attributes('aria-label') ?? '') + ' ' + btn.text()

@@ -144,7 +144,7 @@
 ### Wave 5.4 — App wiring and frontend tests (mixed)
 
 - [x] T041 [US2] Wire character/conversation selection and new tabs/screens in `frontend/src/App.vue` and store exports in `frontend/src/stores/index.ts` (zero-character empty state, no hidden default)
-- [ ] T042 [P] [US2] Update/add frontend tests for API/store/components in `frontend/src/components/character/CharacterPanel.test.ts`, `frontend/src/components/tabs/SettingsTab.test.ts`, and new/updated tests under `frontend/src/components/characters/` and `frontend/src/stores/` as needed
+- [x] T042 [P] [US2] Update/add frontend tests for API/store/components in `frontend/src/components/character/CharacterPanel.test.ts`, `frontend/src/components/tabs/SettingsTab.test.ts`, and new/updated tests under `frontend/src/components/characters/` and `frontend/src/stores/` as needed
 
 **Checkpoint**: UI end-to-end flow works on new contracts; no old chat API calls.
 
@@ -169,7 +169,7 @@
 ### Wave 6.3 — Quality gates and smoke (sequential)
 
 - [x] T047 [US4] Run backend gates from `backend/`: `uv run pytest`, `uv run ruff check .`, `uv run ruff format . --check`, `uv run mypy app`; fix regressions in touched files
-- [ ] T048 [US4] Run frontend gates from `frontend/`: `npm run test`, `npm run build`; fix regressions in touched files
+- [x] T048 [US4] Run frontend gates from `frontend/`: `npm run test`, `npm run build`; fix regressions in touched files
 - [ ] T049 [US4] Perform manual smoke per `specs/009-finish-multi-character/quickstart.md` and record any deviations in `DECISIONS.md` only if a real ambiguity/decision occurred
 
 **Checkpoint**: All gates green; quickstart smoke passes.
@@ -181,7 +181,7 @@
 **Purpose**: Small cross-story consistency fixes after gates.
 
 - [ ] T050 [P] Update feature-adjacent docs/contracts notes if implementation required clarifications in `specs/009-finish-multi-character/contracts/*.md` and `specs/009-finish-multi-character/quickstart.md` (no behavior drift)
-- [ ] T051 Run final focused regression for changed areas (`uv run pytest -q` targeted + frontend tests) and ensure no secrets/log noise in touched code paths
+- [x] T051 Run final focused regression for changed areas (`uv run pytest -q` targeted + frontend tests) and ensure no secrets/log noise in touched code paths
 
 ---
 

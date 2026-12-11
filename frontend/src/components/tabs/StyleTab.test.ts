@@ -21,6 +21,7 @@ vi.mock('@/api/style', () => ({
 }))
 
 import StyleTab from './StyleTab.vue'
+import { useCharactersStore } from '@/stores/characters'
 import { useStyleStore } from '@/stores/style'
 import type {
   StyleChangeEvent,
@@ -73,16 +74,19 @@ function makeHistoryEvent(overrides: Partial<StyleChangeEvent> = {}): StyleChang
   }
 }
 
-function mountTab() {
+function mountTab(characterId: string | null = 'mira') {
   const pinia = createPinia()
   setActivePinia(pinia)
+  const charactersStore = useCharactersStore(pinia)
+  charactersStore.selectedCharacterId = characterId
+
   const wrapper = mount(StyleTab, {
     global: {
       plugins: [pinia],
     },
   })
   const store = useStyleStore(pinia)
-  return { wrapper, store, pinia }
+  return { wrapper, store, charactersStore, pinia }
 }
 
 function findButtonByText(wrapper: ReturnType<typeof mount>, pattern: RegExp) {
@@ -127,8 +131,9 @@ describe('StyleTab', () => {
     await flushPromises()
 
     expect(getStyleProfileMock).toHaveBeenCalledTimes(1)
+    expect(getStyleProfileMock).toHaveBeenCalledWith('mira')
     expect(listStyleHistoryMock).toHaveBeenCalledTimes(1)
-    expect(listStyleHistoryMock).toHaveBeenCalledWith({ limit: 50 })
+    expect(listStyleHistoryMock).toHaveBeenCalledWith('mira', { limit: 50 })
 
     // History section and both reasons are visible.
     expect(wrapper.text()).toContain('История изменений')
@@ -211,8 +216,9 @@ describe('StyleTab', () => {
     await flushPromises()
 
     expect(resetStyleMock).toHaveBeenCalledTimes(1)
+    expect(resetStyleMock).toHaveBeenCalledWith('mira')
     // Store refreshes history after reset (limit 50 as component passes).
-    expect(listStyleHistoryMock).toHaveBeenLastCalledWith({ limit: 50 })
+    expect(listStyleHistoryMock).toHaveBeenLastCalledWith('mira', { limit: 50 })
 
     // Success message and default profile are applied.
     expect(wrapper.text()).toContain('Стиль сброшен к настройкам по умолчанию.')

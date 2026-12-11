@@ -138,6 +138,7 @@ describe('useChatStream history', () => {
     await chat.loadHistory()
 
     expect(listMessagesMock).toHaveBeenCalledTimes(1)
+    expect(listMessagesMock).toHaveBeenCalledWith('')
     expect(chat.messages.value.map((m) => m.id)).toEqual(['u1', 'c1', 'u2', 'c2'])
     expect(chat.messages.value.map((m) => m.content)).toEqual([
       'Первое',
@@ -193,7 +194,7 @@ describe('useChatStream history', () => {
 
     await chat.sendMessage('Новое сообщение')
 
-    expect(sendMessageMock).toHaveBeenCalledWith('Новое сообщение')
+    expect(sendMessageMock).toHaveBeenCalledWith('', 'Новое сообщение')
     expect(chat.messages.value.map((m) => m.id)).toEqual(['u1', 'c1', 'u-new'])
     expect(chat.messages.value[2]?.content).toBe('Новое сообщение')
     expect(openReplyStreamMock).toHaveBeenCalledWith('u-new')
@@ -407,7 +408,7 @@ describe('useChatStream reply states and retry', () => {
     await chat.retryLastFailed()
 
     expect(retryReplyMock).toHaveBeenCalledTimes(1)
-    expect(retryReplyMock).toHaveBeenCalledWith('u3')
+    expect(retryReplyMock).toHaveBeenCalledWith('', 'u3')
     expect(sendMessageMock).toHaveBeenCalledTimes(1)
     // No duplicate user message created by retry.
     const userMessages = chat.messages.value.filter((m) => m.role === 'user')
