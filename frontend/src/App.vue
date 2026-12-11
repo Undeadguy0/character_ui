@@ -399,6 +399,90 @@ async function retryLoadCharacters(): Promise<void> {
 </template>
 
 <style scoped>
+.app-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-background);
+  color: var(--color-on-background);
+  overflow: hidden;
+}
+
+.app-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-lg);
+  min-height: 72px;
+  padding: 12px var(--space-xxl);
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-surface);
+}
+
+.app-header__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+.app-header__mark {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 16%, transparent);
+  flex: none;
+}
+
+.app-header__brand-text {
+  min-width: 0;
+}
+
+.app-header__wordmark {
+  margin: 0;
+  font: 600 24px/30px var(--font-heading);
+  color: var(--color-on-surface);
+  letter-spacing: -0.2px;
+}
+
+.app-header__tagline {
+  margin: 2px 0 0;
+  font: 400 12px/16px var(--font-sans);
+  color: var(--color-on-surface-variant);
+}
+
+.app-header__meta-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface2);
+  color: var(--color-on-surface-variant);
+  font: 500 11px/16px var(--font-sans);
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+
+.mobile-nav {
+  display: none;
+  flex: none;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.mobile-nav__panel-anchor {
+  display: none;
+}
+
 .app-main {
   flex: 1;
   min-height: 0;
