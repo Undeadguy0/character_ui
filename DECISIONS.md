@@ -116,6 +116,20 @@
 - **Затрагивает**: `Conversation`/`Message`/`CharacterProfile`/`CharacterFriend`/`LoreSuggestion`, `chat_service.py`, `prompt_builder.py`, `api/chat.py` (удаление), новые `api/characters.py`/`api/conversations.py`, UI.
 - **Детали и критерии приёмки**: `specs/008-multi-character-and-conversations/spec.md`. Код до отдельной задачи не писать.
 
+### 2026-12-11 — Уточнения Feature 008 (spec refinement)
+
+- **Решено**:
+  1. `Conversation.id` — `String(64)`: новые чаты получают UUID-строку, мигрированный default-чат сохраняет id=`"default"` (без переписывания `messages.conversation_id`).
+  2. Существующие API `mood/memory/news/stories/style` переводятся под `/api/characters/{character_id}/...` (или эквивалентный явный character-context) и старые пути без контекста удаляются вместе с `/api/chat/*`; `/api/settings` остаётся глобальным.
+  3. Lore-предложения создаются только по явному действию пользователя (кнопка/UI → POST), без автоматической генерации после каждого сообщения.
+  4. Каскадное удаление персонажа включает emotion_log, style_change_events, friends, lore_suggestions; `app_settings` не затрагивается.
+  5. Память (MemoryFact) и сводки (ConversationSummary) и истории (StoryEvent) — **по персонажу** (`character_id`), общие для всех чатов персонажа; сообщения остаются по `conversation_id`. Это осознанно меняет scope Feature 003 (раньше память была conversation-scoped).
+  6. Миграция существующей SQLite-БД — через **Alembic** (версионированные миграции; SQLite batch mode где нужно).
+  7. Reply-промпт: meta-блок персонажа — отдельное system-сообщение сразу после persona и перед mood; порядок блоков фиксируется тестом. Если `system_prompt` пуст, persona = seed `character_system.txt`.
+  8. Допустимо состояние «ноль персонажей»: удаление последнего персонажа разрешено; UI показывает пустое состояние «Создать персонажа»; bootstrap/reply path не создают замену молча.
+- **Почему**: закрыть внутренние противоречия и гэпы в `specs/008-multi-character-and-conversations/spec.md` перед планированием (противоречие UUID/"default", незакрытая судьба per-character API, неясный триггер lore, неполный список каскада, конфликт scope памяти/историй, отсутствие механизма миграции, неопределённость prompt composition, поведение при удалении последнего персонажа).
+- **Затрагивает**: `specs/008-multi-character-and-conversations/spec.md`, будущие `plan.md/tasks.md` для Feature 008; контракт Feature 003 (memory scope) — уточняется этой фичей.
+
 ### 2026-12-10 — Post-reply memory processing is non-blocking and uses a fresh DB session (Feature 003)
 
 - **Решено**: обработка памяти после завершённого обмена планируется как фоновая задача (`asyncio.create_task`) после сохранения завершённого ответа персонажа (commit) и не ожидается в SSE-пути ответа. Задача создаёт отдельную `AsyncSession` через `async_sessionmaker(bind=request_session.bind, expire_on_commit=False)`, чтобы использовать тот же engine/bind (совместимость с test override) и не зависеть от закрытия request-scoped сессии. Исключения задачи логируются/поглощаются (`add_done_callback`), при внутренней ошибке выполняется rollback; путь чата не блокируется и не ломается.
