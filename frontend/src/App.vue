@@ -464,6 +464,10 @@ function selectMobileTab(id: string): void {
     padding-bottom: calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
   }
 
+  .tabs-area {
+    min-height: 220px;
+  }
+
   .chat-area--mobile-hidden,
   .side-area--mobile-hidden,
   .character-panel-slot--mobile-hidden,

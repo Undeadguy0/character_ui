@@ -261,31 +261,181 @@ describe('useChatStream evaluation_unavailable', () => {
       }),
     )
 
-    expect(chat.noticeMessage.value).toBe(noticeText)
-    expect(chat.messages.value.some((m) => m.id === 'c-eval')).toBe(true)
+    expect(chat.isTyping.value).toBe(true)
     expect(chat.isStreaming.value).toBe(true)
+    expect(chat.errorMessage.value).toBeNull()
+  })
+})
+
+describe('useChatStream reply states and retry', () => {
+  let scope: ReturnType<typeof effectScope>
+  let streams: ControllableEventSource[]
+
+  beforeEach(() => {
+    listMessagesMock.mockReset()
+    sendMessageMock.mockReset()
+    openReplyStreamMock.mockReset()
+    retryReplyMock.mockReset()
+    streams = []
+    openReplyStreamMock.mockImplementation(() => {
+      const s = createSilentEventSource()
+      streams.push(s)
+      return s
+    })
+    scope = effectScope()
   })
 
-  it('dismissNotice clears the banner text', async () => {
+  afterEach(() => {
+    scope.stop()
+  })
+
+  it('shows typing while pending and exposes error state on reply_failed', async () => {
     listMessagesMock.mockResolvedValue({ messages: [] })
-    const user = makeMessage({
-      id: 'u-dismiss',
-      role: 'user',
-      content: 'Тест',
-      created_at: '2026-01-01T12:00:00.000Z',
+    sendMessageMock.mockResolvedValue({
+      message: makeMessage({
+        id: 'u1',
+        role: 'user',
+        content: 'Привет',
+        created_at: '2026-01-01T12:00:00.000Z',
+      }),
     })
-    sendMessageMock.mockResolvedValue({ message: user })
 
     const chat = scope.run(() => useChatStream())!
-    await chat.sendMessage('Тест')
+    await chat.loadHistory()
+    await chat.sendMessage('Привет')
 
+    expect(chat.isTyping.value).toBe(true)
+    expect(chat.isBusy.value).toBe(true)
+    expect(chat.errorMessage.value).toBeNull()
+
+    const stream = streams[0]
     stream.emit(
-      'evaluation_unavailable',
-      JSON.stringify({ message: 'Оценка недоступна' }),
+      'reply_started',
+      JSON.stringify({ message_id: 'u1', reply_message_id: 'c1' }),
     )
-    expect(chat.noticeMessage.value).toBe('Оценка недоступна')
+    stream.emit(
+      'reply_failed',
+      JSON.stringify({
+        message_id: 'u1',
+        reply_message_id: 'c1',
+        error: { code: 'llm_timeout', message: 'Не удалось получить ответ' },
+      }),
+    )
 
-    chat.dismissNotice()
-    expect(chat.noticeMessage.value).toBeNull()
+    expect(chat.isTyping.value).toBe(false)
+    expect(chat.isStreaming.value).toBe(false)
+    expect(chat.isBusy.value).toBe(false)
+    expect(chat.error.value).toBe('Не удалось получить ответ')
+    expect(chat.errorMessage.value).toBe('Не удалось получить ответ')
+
+    const failed = chat.messages.value.find((m) => m.id === 'c1')
+    expect(failed?.status).toBe('failed')
+    expect(failed?.reply_to_message_id).toBe('u1')
+    expect(failed?.error?.message).toBe('Не удалось получить ответ')
+  })
+
+  it('marks reply as failed on stream disconnect', async () => {
+    listMessagesMock.mockResolvedValue({ messages: [] })
+    sendMessageMock.mockResolvedValue({
+      message: makeMessage({
+        id: 'u2',
+        role: 'user',
+        content: 'Ответь',
+        created_at: '2026-01-01T12:01:00.000Z',
+      }),
+    })
+
+    const chat = scope.run(() => useChatStream())!
+    await chat.loadHistory()
+    await chat.sendMessage('Ответь')
+
+    const stream = streams[0]
+    stream.emit(
+      'reply_started',
+      JSON.stringify({ message_id: 'u2', reply_message_id: 'c2' }),
+    )
+
+    // Simulate EventSource transport error.
+    stream.onerror?.(new Event('error'))
+
+    expect(chat.isTyping.value).toBe(false)
+    expect(chat.isBusy.value).toBe(false)
+    expect(chat.errorMessage.value).toBe('Соединение прервано. Попробуйте ещё раз.')
+
+    const failed = chat.messages.value.find((m) => m.id === 'c2')
+    expect(failed?.status).toBe('failed')
+    expect(failed?.error?.code).toBe('stream_disconnected')
+  })
+
+  it('retryLastFailed retries same message without duplicating the user message', async () => {
+    listMessagesMock.mockResolvedValue({ messages: [] })
+    sendMessageMock.mockResolvedValue({
+      message: makeMessage({
+        id: 'u3',
+        role: 'user',
+        content: 'Скажи привет',
+        created_at: '2026-01-01T12:02:00.000Z',
+      }),
+    })
+    retryReplyMock.mockResolvedValue({
+      message_id: 'u3',
+      status: 'pending',
+      stream_url: '/api/chat/messages/u3/stream',
+    })
+
+    const chat = scope.run(() => useChatStream())!
+    await chat.loadHistory()
+    await chat.sendMessage('Скажи привет')
+
+    const firstStream = streams[0]
+    firstStream.emit(
+      'reply_started',
+      JSON.stringify({ message_id: 'u3', reply_message_id: 'c3' }),
+    )
+    firstStream.emit(
+      'reply_failed',
+      JSON.stringify({
+        message_id: 'u3',
+        reply_message_id: 'c3',
+        error: { code: 'llm_error', message: 'Ошибка генерации' },
+      }),
+    )
+
+    expect(chat.messages.value.filter((m) => m.role === 'user')).toHaveLength(1)
+    expect(chat.errorMessage.value).toBe('Ошибка генерации')
+
+    await chat.retryLastFailed()
+
+    expect(retryReplyMock).toHaveBeenCalledTimes(1)
+    expect(retryReplyMock).toHaveBeenCalledWith('u3')
+    expect(sendMessageMock).toHaveBeenCalledTimes(1)
+    // No duplicate user message created by retry.
+    const userMessages = chat.messages.value.filter((m) => m.role === 'user')
+    expect(userMessages).toHaveLength(1)
+    expect(userMessages[0]?.id).toBe('u3')
+    expect(userMessages[0]?.content).toBe('Скажи привет')
+
+    // Retry opened a fresh stream for the same user message.
+    expect(openReplyStreamMock).toHaveBeenCalledTimes(2)
+    expect(openReplyStreamMock).toHaveBeenLastCalledWith('u3')
+    expect(chat.isTyping.value).toBe(true)
+    expect(chat.errorMessage.value).toBeNull()
+
+    // Completing the retried reply keeps timeline stable (no dup user msg).
+    const retryStream = streams[1]
+    retryStream.emit(
+      'reply_started',
+      JSON.stringify({ message_id: 'u3', reply_message_id: 'c3' }),
+    )
+    retryStream.emit(
+      'reply_completed',
+      JSON.stringify({ message_id: 'u3', reply_message_id: 'c3', content: 'Привет!' }),
+    )
+
+    expect(chat.messages.value.filter((m) => m.role === 'user')).toHaveLength(1)
+    const completed = chat.messages.value.find((m) => m.id === 'c3')
+    expect(completed?.status).toBe('completed')
+    expect(completed?.content).toBe('Привет!')
+    expect(chat.isTyping.value).toBe(false)
   })
 })

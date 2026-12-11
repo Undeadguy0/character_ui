@@ -100,6 +100,25 @@ function makeNewsCardMessage() {
   } as unknown as Message
 }
 
+/** Fictional story item (T026): must be visually distinct from real news. */
+function makeFictionStoryMessage() {
+  return {
+    id: 'story-1',
+    type: 'story',
+    role: 'character',
+    status: 'completed',
+    content: 'Однажды я гуляла по набережной и встретила говорящего кота.',
+    title: 'Встреча на набережной',
+    summary: 'Однажды я гуляла по набережной и встретила говорящего кота.',
+    is_fiction: true,
+    source_name: null,
+    original_url: null,
+    reply_to_message_id: null,
+    error: null,
+    created_at: '2026-01-01T10:06:00.000Z',
+  } as unknown as Message
+}
+
 async function mountView(): Promise<VueWrapper> {
   const wrapper = mount(ChatView)
   // onMounted loadHistory is async; let it settle.
@@ -175,6 +194,38 @@ describe('ChatView', () => {
     expect(sourceLink, 'news card should render original source link').toBeTruthy()
     // Real news card must not be labeled as fiction.
     expect(text).not.toContain('Вымысел')
+  })
+
+  it('renders a fictional story as distinct from a real news card', async () => {
+    resetStreamState({
+      messages: [
+        makeNewsCardMessage(),
+        makeFictionStoryMessage(),
+      ],
+    })
+
+    const wrapper = await mountView()
+
+    const news = wrapper.find('[data-message-kind="news_card"]')
+    const story = wrapper.find('[data-message-kind="story"]')
+
+    expect(news.exists(), 'real news card should be rendered').toBe(true)
+    expect(story.exists(), 'fiction story item should be rendered').toBe(true)
+
+    // Real news card keeps source metadata and original link.
+    expect(news.text()).toContain('Новая набережная в Калининграде')
+    expect(news.text()).toContain('Калининград.Ru')
+    expect(news.attributes('data-fiction')).toBe('false')
+    const newsLink = news.find('a[href="https://example.com/news/kaliningrad-embankment"]')
+    expect(newsLink.exists(), 'real news card should expose original source link').toBe(true)
+
+    // Fiction story is explicitly labeled and has no real-source link/styling.
+    expect(story.text()).toContain('Вымысел')
+    expect(story.text()).toContain('Встреча на набережной')
+    expect(story.attributes('data-fiction')).toBe('true')
+    expect(story.findAll('a')).toHaveLength(0)
+    expect(story.text()).not.toContain('Оригинал')
+    expect(story.text()).not.toContain('Калининград.Ru')
   })
 
   it('shows typing indicator while character reply is pending', async () => {

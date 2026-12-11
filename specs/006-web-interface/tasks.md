@@ -194,13 +194,13 @@ description: "Task list for Web Interface feature implementation"
 
 ### Wave 7.1 (parallel)
 
-- [ ] T050 [P] Align final visual details with design handoff in `frontend/src/styles/base.css`, `frontend/src/App.vue`, and `frontend/src/components/common/AppTabs.vue` (check `design/STYLEGUIDE.md` states: focus, empty, error, loading, responsive narrow/wide)
-- [ ] T051 [P] Add/refresh frontend tests for cross-cutting regressions in `frontend/src/composables/useChatStream.test.ts` and `frontend/src/components/chat/ChatView.test.ts` (retry no-dup, typing/error states, news-card vs fiction rendering)
-- [ ] T052 [P] Run backend quality gates and fix feature-006 regressions in `backend/app/` and `backend/tests/` (`uv run pytest`, `uv run ruff check .`, `uv run ruff format . --check`, `uv run mypy app`)
+- [X] T050 [P] Align final visual details with design handoff in `frontend/src/styles/base.css`, `frontend/src/App.vue`, and `frontend/src/components/common/AppTabs.vue` (check `design/STYLEGUIDE.md` states: focus, empty, error, loading, responsive narrow/wide)
+- [X] T051 [P] Add/refresh frontend tests for cross-cutting regressions in `frontend/src/composables/useChatStream.test.ts` and `frontend/src/components/chat/ChatView.test.ts` (retry no-dup, typing/error states, news-card vs fiction rendering)
+- [X] T052 [P] Run backend quality gates and fix feature-006 regressions in `backend/app/` and `backend/tests/` (`uv run pytest`, `uv run ruff check .`, `uv run ruff format . --check`, `uv run mypy app`)
 
 ### Wave 7.2 (after 7.1)
 
-- [ ] T053 Run quickstart/TZ §11 UI validation and capture evidence notes in `specs/006-web-interface/quickstart.md` (A-E scenarios, screenshots list, responsive + secret-safety checks)
+- [X] T053 Run quickstart/TZ §11 UI validation and capture evidence notes in `specs/006-web-interface/quickstart.md` (A-E scenarios, screenshots list, responsive + secret-safety checks)
 
 ---
 

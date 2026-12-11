@@ -95,8 +95,8 @@ function selectTab(tab: AppTabItem): void {
 .app-tabs__tab {
   position: relative;
   flex: 0 0 auto;
-  min-height: 44px;
-  padding: 10px 4px;
+  min-height: 48px;
+  padding: 12px 4px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
@@ -104,6 +104,7 @@ function selectTab(tab: AppTabItem): void {
   font: 500 14px/20px var(--font-sans);
   white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
   transition:
     color var(--duration-short4, 200ms) var(--ease-standard, ease),
     border-color var(--duration-short4, 200ms) var(--ease-standard, ease),
@@ -112,6 +113,7 @@ function selectTab(tab: AppTabItem): void {
 
 .app-tabs__tab:hover {
   color: var(--color-on-surface);
+  background: color-mix(in srgb, var(--color-on-surface) 5%, transparent);
 }
 
 .app-tabs__tab:focus-visible {
@@ -148,6 +150,12 @@ function selectTab(tab: AppTabItem): void {
 
 .app-tabs__panel[hidden] {
   display: none !important;
+}
+
+.app-tabs__panel:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+  border-radius: var(--radius-xs);
 }
 
 .app-tabs__placeholder {
