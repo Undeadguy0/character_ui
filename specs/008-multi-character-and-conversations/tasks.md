@@ -92,19 +92,19 @@
 
 ### Wave 4.1 (parallel: tests)
 
-- [ ] T018 [P] [US2] Update prompt builder unit tests in `backend/tests/unit/test_prompt_builder.py` (meta block format/empty values, persona fallback to seed when `system_prompt` empty, fixed block order persona->meta->mood->memory->style->stories->news->history->user)
-- [ ] T019 [P] [US2] Add chat persona integration test in `backend/tests/integration/test_chat_persona_prompt.py` (character-specific name/bio/friends reach fake LLM prompt; “Как тебя зовут?” path uses selected character)
+- [X] T018 [P] [US2] Update prompt builder unit tests in `backend/tests/unit/test_prompt_builder.py` (meta block format/empty values, persona fallback to seed when `system_prompt` empty, fixed block order persona->meta->mood->memory->style->stories->news->history->user)
+- [X] T019 [P] [US2] Add chat persona integration test in `backend/tests/integration/test_chat_persona_prompt.py` (character-specific name/bio/friends reach fake LLM prompt; “Как тебя зовут?” path uses selected character)
 
 ### Wave 4.2 (parallel: implementation)
 
-- [ ] T020 [P] [US2] Implement persona/meta prompt composition in `backend/app/services/prompt_builder.py` and `backend/app/llm/prompts.py` (add `format_character_meta_block(...)`, accept persona/meta inputs, keep bounded history behavior)
-- [ ] T021 [P] [US2] Update seed persona text in `backend/app/prompts/character_system.txt` (remove contradictions forbidding provided personal context; keep rule “do not invent contradicting facts when missing”)
+- [X] T020 [P] [US2] Implement persona/meta prompt composition in `backend/app/services/prompt_builder.py` and `backend/app/llm/prompts.py` (add `format_character_meta_block(...)`, accept persona/meta inputs, keep bounded history behavior)
+- [X] T021 [P] [US2] Update seed persona text in `backend/app/prompts/character_system.txt` (remove contradictions forbidding provided personal context; keep rule “do not invent contradicting facts when missing”)
 
 ### Wave 4.3 (after 4.2)
 
-- [ ] T022 [US2] Refactor chat orchestration to explicit context in `backend/app/services/chat_service.py` (use `character_id`/`conversation_id` args, load profile+friends, pass persona fallback/meta/memory character scope, pass character_name/friends to memory processing, no `DEFAULT_*` runtime dependency)
-- [ ] T023 [US2] Move chat HTTP endpoints to conversation context in `backend/app/api/conversations.py` and remove legacy `backend/app/api/chat.py` (SSE/retry semantics unchanged except paths/`stream_url`)
-- [ ] T024 [P] [US2] Update chat/service unit tests for explicit context in `backend/tests/unit/test_chat_service.py` and `backend/tests/unit/test_chat_service_mood.py` (no default constants, persona/meta passed)
+- [X] T022 [US2] Refactor chat orchestration to explicit context in `backend/app/services/chat_service.py` (use `character_id`/`conversation_id` args, load profile+friends, pass persona fallback/meta/memory character scope, pass character_name/friends to memory processing, no `DEFAULT_*` runtime dependency)
+- [X] T023 [US2] Move chat HTTP endpoints to conversation context in `backend/app/api/conversations.py` and remove legacy `backend/app/api/chat.py` (SSE/retry semantics unchanged except paths/`stream_url`)
+- [X] T024 [P] [US2] Update chat/service unit tests for explicit context in `backend/tests/unit/test_chat_service.py` and `backend/tests/unit/test_chat_service_mood.py` (no default constants, persona/meta passed)
 
 **Checkpoint**: US2 passes T018-T019,T024; prompt contract matches `contracts/prompt-contract.md`.
 

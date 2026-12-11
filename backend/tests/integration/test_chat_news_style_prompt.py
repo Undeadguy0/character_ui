@@ -10,6 +10,21 @@ from httpx import AsyncClient
 from tests.conftest import FakeLLMClient
 
 
+async def _bootstrap_conversation(client: AsyncClient) -> str:
+    char_resp = await client.post(
+        "/api/characters",
+        json={"name": "Тест", "city": "Калининград", "country": "Россия"},
+    )
+    assert char_resp.status_code == 201
+    character_id = char_resp.json()["character"]["id"]
+    conv_resp = await client.post(
+        f"/api/characters/{character_id}/conversations",
+        json={"title": "Тест"},
+    )
+    assert conv_resp.status_code == 201
+    return conv_resp.json()["conversation"]["id"]
+
+
 def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
     """Parse named SSE events with JSON data payloads from a response body."""
     events: list[tuple[str, dict[str, Any]]] = []
@@ -31,11 +46,15 @@ def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
-async def _read_sse_body(client: AsyncClient, message_id: str) -> str:
+async def _read_sse_body(
+    client: AsyncClient,
+    conversation_id: str,
+    message_id: str,
+) -> str:
     """Consume the reply SSE stream and return the raw body text."""
     async with client.stream(
         "GET",
-        f"/api/chat/messages/{message_id}/reply/stream",
+        f"/api/conversations/{conversation_id}/messages/{message_id}/reply/stream",
     ) as stream_response:
         assert stream_response.status_code == 200
         content_type = stream_response.headers.get("content-type", "")
@@ -68,15 +87,16 @@ async def test_chat_reply_includes_default_style_block_in_prompt(
     """
     fake_llm.chunks = ["Привет! ", "Отвечаю со стилем."]
     expected_content = "".join(fake_llm.chunks)
+    conversation_id = await _bootstrap_conversation(client)
 
     create_response = await client.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": "Привет"},
     )
     assert create_response.status_code == 201
     message_id = create_response.json()["message"]["id"]
 
-    body = await _read_sse_body(client, message_id)
+    body = await _read_sse_body(client, conversation_id, message_id)
     events = _parse_sse_events(body)
     event_names = [name for name, _ in events]
 
@@ -109,7 +129,9 @@ async def test_chat_reply_includes_default_style_block_in_prompt(
     ) in style_block
 
     # Reply is persisted as completed.
-    history_response = await client.get("/api/chat/messages")
+    history_response = await client.get(
+        f"/api/conversations/{conversation_id}/messages"
+    )
     assert history_response.status_code == 200
     messages = history_response.json()["messages"]
     assert len(messages) == 2

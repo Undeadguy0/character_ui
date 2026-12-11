@@ -2,13 +2,14 @@
 
 Assembles separate context blocks in order:
 1. Stable persona (system)
-2. Current mood (system)
-3. Memory block: relevant facts + past-conversation summary (system)
-4. Style adaptation block (feature 005, system, stable)
-5. Stories slot (fiction only, feature 004, system)
-6. News slot (real RSS news only, feature 005, system)
-7. Bounded recent completed-message window
-8. Current user message
+2. Character meta (system)
+3. Current mood (system)
+4. Memory block: relevant facts + past-conversation summary (system)
+5. Style adaptation block (feature 005, system, stable)
+6. Stories slot (fiction only, feature 004, system)
+7. News slot (real RSS news only, feature 005, system)
+8. Bounded recent completed-message window
+9. Current user message
 
 Full raw history is not injected by default; only the most recent
 ``max_history_messages`` items are included.
@@ -147,6 +148,110 @@ def format_style_block(style: object = None) -> str:
     lines.append(
         "Инструкция: соблюдай эти параметры в ответе, "
         "но не ломай базовую личность персонажа."
+    )
+    return "\n".join(lines)
+
+
+_MISSING_VALUE = "(не задано)"
+_NO_FRIENDS = "- (нет)"
+_NO_RELATIONSHIP = "(не указано)"
+_NO_NOTES = "(нет заметок)"
+
+
+def _normalize_meta_text(value: object | None) -> str:
+    """Normalize a character meta field to display text or the missing marker."""
+    if value is None:
+        return _MISSING_VALUE
+    text = str(value).strip()
+    return text if text else _MISSING_VALUE
+
+
+def _coerce_friend_line(friend: object) -> str:
+    """Render one friend/relationship entry for the character meta block."""
+    if isinstance(friend, str):
+        name = friend.strip()
+        if not name:
+            return ""
+        return f"- {name}: {_NO_RELATIONSHIP} — {_NO_NOTES}"
+
+    name = _normalize_meta_text(_get_value(friend, "name"))
+    if name == _MISSING_VALUE:
+        # Skip fully empty entries.
+        raw_name = _get_value(friend, "name")
+        if raw_name is None or not str(raw_name).strip():
+            # Try to salvage a non-empty display from other fields; otherwise skip.
+            has_other = any(
+                str(_get_value(friend, key) or "").strip()
+                for key in ("relationship", "notes")
+            )
+            if not has_other:
+                return ""
+            name = _MISSING_VALUE
+
+    relationship = _normalize_meta_text(_get_value(friend, "relationship"))
+    if relationship == _MISSING_VALUE:
+        relationship = _NO_RELATIONSHIP
+    notes = _normalize_meta_text(_get_value(friend, "notes"))
+    if notes == _MISSING_VALUE:
+        notes = _NO_NOTES
+    return f"- {name}: {relationship} — {notes}"
+
+
+def format_character_meta_block(character: object = None) -> str:
+    """Format the explicit character meta block (feature 008).
+
+    The block is always present. Empty/missing fields are rendered explicitly so
+    the model can distinguish "unknown" from "not provided". No secrets are
+    included.
+    """
+    name = _normalize_meta_text(_get_value(character, "name"))
+    backstory = _normalize_meta_text(_get_value(character, "backstory"))
+    city = _normalize_meta_text(_get_value(character, "city"))
+    country = _normalize_meta_text(_get_value(character, "country"))
+    lore = _normalize_meta_text(_get_value(character, "lore"))
+
+    lines = [
+        "Персонаж:",
+        f"- Имя: {name}",
+        f"- Биография: {backstory}",
+        f"- Город: {city}",
+        f"- Страна: {country}",
+        f"- Общий лор: {lore}",
+        "- Друзья и отношения:",
+    ]
+
+    friends_raw = _get_value(character, "friends")
+    friend_lines: list[str] = []
+    if isinstance(friends_raw, Sequence) and not isinstance(
+        friends_raw, (str, bytes, bytearray)
+    ):
+        for friend in friends_raw:
+            line = _coerce_friend_line(friend)
+            if line:
+                friend_lines.append(line)
+    elif friends_raw is not None and not isinstance(
+        friends_raw, (str, bytes, bytearray)
+    ):
+        # Single object/unknown iterable fallback.
+        if isinstance(friends_raw, Iterable):
+            for friend in friends_raw:
+                line = _coerce_friend_line(friend)
+                if line:
+                    friend_lines.append(line)
+
+    if friend_lines:
+        lines.extend(friend_lines)
+    else:
+        lines.append(_NO_FRIENDS)
+
+    lines.append("")
+    lines.append(
+        "Инструкция: отвечай от лица этого персонажа. "
+        "Если спрашивают, как тебя зовут, откуда ты, кто твои друзья "
+        "или что с тобой было — "
+        "отвечай строго по указанным выше сведениям и доступной памяти/историям. "
+        "Если сведений нет, честно скажи, что не знаешь, "
+        "а не выдумывай противоречащих деталей."
     )
     return "\n".join(lines)
 
@@ -660,6 +765,7 @@ def build_reply_messages(
     user_message: str,
     persona: str,
     mood: EmotionVector | None = None,
+    character: Mapping[str, object] | object | None = None,
     memory_facts: Sequence[object] | None = None,
     memory_summary: str | None = None,
     stories: object = None,
@@ -670,14 +776,15 @@ def build_reply_messages(
     """Build an OpenAI-style message list with separated context blocks.
 
     Block order:
-    1. Stable persona (system)
-    2. Current mood with Russian axis labels (system)
-    3. Memory block: relevant facts + past-conversation summary (system)
-    4. Style adaptation block (feature 005, system, stable)
-    5. Stories slot (fiction only, feature 004, system)
-    6. News slot (real RSS news only, feature 005, system)
-    7. Bounded recent completed-message window
-    8. Current user message
+    1. Stable persona (system) - profile.system_prompt or seed fallback
+    2. Character meta (system) - explicit name/bio/lore/city/country/friends
+    3. Current mood with Russian axis labels (system)
+    4. Memory block: relevant facts + past-conversation summary (system)
+    5. Style adaptation block (feature 005, system, stable)
+    6. Stories slot (fiction only, feature 004, system)
+    7. News slot (real RSS news only, feature 005, system)
+    8. Bounded recent completed-message window
+    9. Current user message
 
     Domain role ``character`` is mapped to OpenAI ``assistant``. Unsupported
     history roles raise ``ValueError``.
@@ -685,10 +792,18 @@ def build_reply_messages(
     Full raw history is not injected by default: only the most recent
     ``max_history_messages`` history items are included.
     """
+    persona_text = persona.strip() if isinstance(persona, str) else ""
+    if not persona_text:
+        # Lazy import to avoid circular dependency with app.llm.prompts.
+        from app.llm.prompts import load_character_system_prompt
+
+        persona_text = load_character_system_prompt()
+
     mood_vector: EmotionVector = mood if mood is not None else _NEUTRAL_MOOD
 
     messages: list[dict[str, str]] = [
-        {"role": "system", "content": persona},
+        {"role": "system", "content": persona_text},
+        {"role": "system", "content": format_character_meta_block(character)},
         {"role": "system", "content": format_mood_block(mood_vector)},
         {
             "role": "system",

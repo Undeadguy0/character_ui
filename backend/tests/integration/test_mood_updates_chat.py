@@ -19,9 +19,7 @@ from app.config import Settings
 from app.emotions.types import DEFAULT_BASELINE, EmotionAxis
 from app.evaluator.base import EvaluationInput, EvaluationResult
 from app.evaluator.fallback import SafeEmotionEvaluator, wrap_evaluator
-from app.models.character import DEFAULT_CHARACTER_ID
 from app.models.mood import MoodState
-from app.services.character_bootstrap import ensure_default_character
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -66,11 +64,30 @@ def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
-async def _read_sse_body(client: AsyncClient, message_id: str) -> str:
+async def _bootstrap_conversation(client: AsyncClient) -> tuple[str, str]:
+    char_resp = await client.post(
+        "/api/characters",
+        json={"name": "Тест", "city": "Калининград", "country": "Россия"},
+    )
+    assert char_resp.status_code == 201
+    character_id = char_resp.json()["character"]["id"]
+    conv_resp = await client.post(
+        f"/api/characters/{character_id}/conversations",
+        json={"title": "Тест"},
+    )
+    assert conv_resp.status_code == 201
+    return character_id, conv_resp.json()["conversation"]["id"]
+
+
+async def _read_sse_body(
+    client: AsyncClient,
+    conversation_id: str,
+    message_id: str,
+) -> str:
     """Consume the reply SSE stream and return the raw body text."""
     async with client.stream(
         "GET",
-        f"/api/chat/messages/{message_id}/reply/stream",
+        f"/api/conversations/{conversation_id}/messages/{message_id}/reply/stream",
     ) as stream_response:
         assert stream_response.status_code == 200
         content_type = stream_response.headers.get("content-type", "")
@@ -152,9 +169,12 @@ async def test_positive_joy_evaluation_increases_mood_within_bounds(
     fake_emotion_evaluator: FakeEmotionEvaluator,
 ) -> None:
     """POST + SSE with high-confidence joy delta raises joy; axes stay in [0, 1]."""
+    character_id, conversation_id = await _bootstrap_conversation(
+        client_with_fake_evaluator
+    )
+
     async with session_factory() as session:
-        await ensure_default_character(session)
-        before = await session.get(MoodState, DEFAULT_CHARACTER_ID)
+        before = await session.get(MoodState, character_id)
         assert before is not None
         joy_before = float(before.joy)
         assert joy_before == pytest.approx(DEFAULT_BASELINE)
@@ -163,14 +183,14 @@ async def test_positive_joy_evaluation_increases_mood_within_bounds(
     fake_llm.fail_after = None
 
     create_response = await client_with_fake_evaluator.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": "Мне сегодня очень радостно!"},
     )
     assert create_response.status_code == 201
     message_id = create_response.json()["message"]["id"]
     assert message_id
 
-    body = await _read_sse_body(client_with_fake_evaluator, message_id)
+    body = await _read_sse_body(client_with_fake_evaluator, conversation_id, message_id)
     events = _parse_sse_events(body)
     event_names = [name for name, _ in events]
     assert event_names[0] == "reply_started"
@@ -180,7 +200,7 @@ async def test_positive_joy_evaluation_increases_mood_within_bounds(
     assert fake_emotion_evaluator.calls
 
     async with session_factory() as session:
-        after = await session.get(MoodState, DEFAULT_CHARACTER_ID)
+        after = await session.get(MoodState, character_id)
         assert after is not None
         joy_after = float(after.joy)
         assert joy_after > joy_before

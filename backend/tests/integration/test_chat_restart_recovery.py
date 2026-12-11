@@ -5,12 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from app.models.message import (
-    DEFAULT_CONVERSATION_ID,
-    Message,
-    MessageRole,
-    MessageStatus,
-)
+from app.models.message import Message, MessageRole, MessageStatus
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -41,6 +36,7 @@ def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
 async def _insert_orphaned_pending_reply(
     session_factory: async_sessionmaker[AsyncSession],
     *,
+    conversation_id: str,
     user_message_id: str,
     partial_content: str = "обрыв потока",
 ) -> str:
@@ -51,12 +47,27 @@ async def _insert_orphaned_pending_reply(
             content=partial_content,
             status=MessageStatus.PENDING,
             reply_to_message_id=user_message_id,
-            conversation_id=DEFAULT_CONVERSATION_ID,
+            conversation_id=conversation_id,
         )
         session.add(reply)
         await session.commit()
         await session.refresh(reply)
         return reply.id
+
+
+async def _bootstrap_conversation(client: AsyncClient) -> str:
+    char_resp = await client.post(
+        "/api/characters",
+        json={"name": "Тест", "city": "Калининград", "country": "Россия"},
+    )
+    assert char_resp.status_code == 201
+    character_id = char_resp.json()["character"]["id"]
+    conv_resp = await client.post(
+        f"/api/characters/{character_id}/conversations",
+        json={"title": "Тест"},
+    )
+    assert conv_resp.status_code == 201
+    return conv_resp.json()["conversation"]["id"]
 
 
 async def test_orphaned_pending_reply_auto_restarted_on_stream(
@@ -68,8 +79,10 @@ async def test_orphaned_pending_reply_auto_restarted_on_stream(
     fake_llm.chunks = ["Восстановленный ", "ответ"]
     expected = "".join(fake_llm.chunks)
 
+    conversation_id = await _bootstrap_conversation(client)
+
     create_response = await client.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": "Перезапусти ответ"},
     )
     assert create_response.status_code == 201
@@ -77,11 +90,12 @@ async def test_orphaned_pending_reply_auto_restarted_on_stream(
 
     orphan_id = await _insert_orphaned_pending_reply(
         session_factory,
+        conversation_id=conversation_id,
         user_message_id=message_id,
         partial_content="недописанный фрагмент",
     )
 
-    history_before = await client.get("/api/chat/messages")
+    history_before = await client.get(f"/api/conversations/{conversation_id}/messages")
     assert history_before.status_code == 200
     before_messages = history_before.json()["messages"]
     pending = [
@@ -95,7 +109,7 @@ async def test_orphaned_pending_reply_auto_restarted_on_stream(
     # Auto-restart via stream only — no manual Retry endpoint call.
     async with client.stream(
         "GET",
-        f"/api/chat/messages/{message_id}/reply/stream",
+        f"/api/conversations/{conversation_id}/messages/{message_id}/reply/stream",
     ) as stream_response:
         assert stream_response.status_code == 200
         body = ""
@@ -110,7 +124,7 @@ async def test_orphaned_pending_reply_auto_restarted_on_stream(
     assert events[-1][1]["message_id"] == message_id
     assert events[-1][1]["content"] == expected
 
-    history_after = await client.get("/api/chat/messages")
+    history_after = await client.get(f"/api/conversations/{conversation_id}/messages")
     assert history_after.status_code == 200
     after_messages = history_after.json()["messages"]
 
@@ -146,8 +160,10 @@ async def test_orphaned_pending_restart_failure_becomes_failed(
     fake_llm.chunks = ["Снова ", "обрыв"]
     fake_llm.fail_after = 1
 
+    conversation_id = await _bootstrap_conversation(client)
+
     create_response = await client.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": "Рестарт тоже упадёт"},
     )
     assert create_response.status_code == 201
@@ -155,12 +171,13 @@ async def test_orphaned_pending_restart_failure_becomes_failed(
 
     await _insert_orphaned_pending_reply(
         session_factory,
+        conversation_id=conversation_id,
         user_message_id=message_id,
     )
 
     async with client.stream(
         "GET",
-        f"/api/chat/messages/{message_id}/reply/stream",
+        f"/api/conversations/{conversation_id}/messages/{message_id}/reply/stream",
     ) as stream_response:
         assert stream_response.status_code == 200
         body = ""
@@ -173,7 +190,9 @@ async def test_orphaned_pending_restart_failure_becomes_failed(
     assert failed_payload["message_id"] == message_id
     assert failed_payload["error"]["code"] == "reply_generation_failed"
 
-    history_response = await client.get("/api/chat/messages")
+    history_response = await client.get(
+        f"/api/conversations/{conversation_id}/messages"
+    )
     assert history_response.status_code == 200
     messages = history_response.json()["messages"]
 

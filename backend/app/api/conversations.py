@@ -1,23 +1,26 @@
 """Conversation and conversation-scoped chat HTTP routes.
 
-Implements conversation CRUD and conversation message listing for Feature 008.
-Chat send/stream/retry endpoints are added later (T023).
+Implements conversation CRUD and conversation message listing/send/stream/retry
+for Feature 008.
 """
 
 from __future__ import annotations
 
 from fastapi import APIRouter, status
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import select
 
-from app.dependencies import ConversationServiceDep, DbSession
+from app.dependencies import ChatServiceDep, ConversationServiceDep, DbSession
 from app.models.conversation import Conversation as ConversationModel
 from app.models.message import Message as MessageModel
 from app.schemas.chat import (
+    CreateMessageRequest,
     ErrorObject,
     ErrorResponse,
     Message,
     MessageListResponse,
+    MessageResponse,
+    RetryAcceptedResponse,
 )
 from app.schemas.conversation import (
     Conversation,
@@ -27,8 +30,14 @@ from app.schemas.conversation import (
     ConversationUpdateRequest,
 )
 from app.services.character_service import CharacterNotFoundError
+from app.services.chat_service import (
+    ChatServiceError,
+    MessageNotFoundError,
+    ReplyConflictError,
+)
 from app.services.conversation_service import (
     ConversationNotFoundError,
+    ConversationOwnershipError,
     ConversationService,
 )
 
@@ -195,3 +204,159 @@ async def list_conversation_messages(
     )
     rows = list((await session.scalars(stmt)).all())
     return MessageListResponse(messages=[_to_message_dto(row) for row in rows])
+
+
+@router.post(
+    "/api/conversations/{conversation_id}/messages",
+    status_code=status.HTTP_201_CREATED,
+    response_model=None,
+)
+async def create_conversation_message(
+    conversation_id: str,
+    body: CreateMessageRequest,
+    conversation_service: ConversationServiceDep,
+    chat_service: ChatServiceDep,
+) -> MessageResponse | JSONResponse:
+    """Persist a user message in a conversation before reply generation starts."""
+    conversation = await _get_conversation_or_404(conversation_service, conversation_id)
+    if isinstance(conversation, JSONResponse):
+        return conversation
+
+    try:
+        message = await chat_service.create_user_message(
+            body.content,
+            character_id=conversation.character_id,
+            conversation_id=conversation.id,
+        )
+    except ValueError:
+        return _error_response(
+            status.HTTP_400_BAD_REQUEST,
+            code="invalid_message",
+            message="Сообщение не может быть пустым.",
+        )
+    except ConversationNotFoundError:
+        return _error_response(
+            status.HTTP_404_NOT_FOUND,
+            code="conversation_not_found",
+            message="Чат не найден.",
+        )
+    except ConversationOwnershipError, CharacterNotFoundError:
+        return _error_response(
+            status.HTTP_404_NOT_FOUND,
+            code="conversation_not_found",
+            message="Чат не найден.",
+        )
+    return MessageResponse(message=message)
+
+
+@router.get(
+    "/api/conversations/{conversation_id}/messages/{message_id}/reply/stream",
+    response_model=None,
+)
+async def stream_conversation_reply(
+    conversation_id: str,
+    message_id: str,
+    conversation_service: ConversationServiceDep,
+    chat_service: ChatServiceDep,
+) -> StreamingResponse | JSONResponse:
+    """Stream character reply SSE events for a persisted conversation message."""
+    conversation = await _get_conversation_or_404(conversation_service, conversation_id)
+    if isinstance(conversation, JSONResponse):
+        return conversation
+
+    try:
+        events = await chat_service.start_reply_stream(
+            message_id,
+            character_id=conversation.character_id,
+            conversation_id=conversation.id,
+        )
+    except MessageNotFoundError as exc:
+        return _error_response(
+            status.HTTP_404_NOT_FOUND,
+            code=exc.code,
+            message=exc.message,
+        )
+    except ConversationNotFoundError:
+        return _error_response(
+            status.HTTP_404_NOT_FOUND,
+            code="conversation_not_found",
+            message="Чат не найден.",
+        )
+    except ConversationOwnershipError, CharacterNotFoundError:
+        return _error_response(
+            status.HTTP_404_NOT_FOUND,
+            code="conversation_not_found",
+            message="Чат не найден.",
+        )
+    except ReplyConflictError as exc:
+        return _error_response(
+            status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=exc.message,
+        )
+    return StreamingResponse(
+        events,
+        media_type="text/event-stream",
+    )
+
+
+@router.post(
+    "/api/conversations/{conversation_id}/messages/{message_id}/retry",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=None,
+)
+async def retry_conversation_reply(
+    conversation_id: str,
+    message_id: str,
+    conversation_service: ConversationServiceDep,
+    chat_service: ChatServiceDep,
+) -> RetryAcceptedResponse | JSONResponse:
+    """Accept a retry for a failed reply in a conversation."""
+    conversation = await _get_conversation_or_404(conversation_service, conversation_id)
+    if isinstance(conversation, JSONResponse):
+        return conversation
+
+    try:
+        await chat_service.retry_reply(
+            message_id,
+            character_id=conversation.character_id,
+            conversation_id=conversation.id,
+        )
+    except MessageNotFoundError as exc:
+        return _error_response(
+            status.HTTP_404_NOT_FOUND,
+            code=exc.code,
+            message=exc.message,
+        )
+    except ConversationNotFoundError:
+        return _error_response(
+            status.HTTP_404_NOT_FOUND,
+            code="conversation_not_found",
+            message="Чат не найден.",
+        )
+    except ConversationOwnershipError, CharacterNotFoundError:
+        return _error_response(
+            status.HTTP_404_NOT_FOUND,
+            code="conversation_not_found",
+            message="Чат не найден.",
+        )
+    except ReplyConflictError as exc:
+        return _error_response(
+            status.HTTP_409_CONFLICT,
+            code=exc.code,
+            message=exc.message,
+        )
+    except ChatServiceError as exc:
+        return _error_response(
+            status.HTTP_400_BAD_REQUEST,
+            code=exc.code,
+            message=exc.message,
+        )
+
+    return RetryAcceptedResponse(
+        message_id=message_id,
+        status="pending",
+        stream_url=(
+            f"/api/conversations/{conversation_id}/messages/{message_id}/reply/stream"
+        ),
+    )

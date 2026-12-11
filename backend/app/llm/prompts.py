@@ -1,7 +1,7 @@
 """Prompt templates and seed-persona helpers for reply message assembly.
 
-Canonical 3-layer assembly lives in ``app.services.prompt_builder``. This module
-keeps feature-001 imports working: ``load_character_system_prompt`` and
+Canonical reply prompt assembly lives in ``app.services.prompt_builder``. This
+module keeps feature-001 imports working: ``load_character_system_prompt`` and
 ``build_stub_reply_messages``.
 
 Persona source rule (feature 003 / FR-007): ``CharacterProfile.system_prompt``
@@ -22,7 +22,23 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from app.services.prompt_builder import build_reply_messages
+from app.services.prompt_builder import (
+    build_reply_messages,
+    format_character_meta_block,
+)
+
+__all__ = [
+    "FACT_EXTRACTION_SYSTEM_PROMPT",
+    "CONVERSATION_SUMMARY_SYSTEM_PROMPT",
+    "STORY_GENERATION_SYSTEM_PROMPT",
+    "build_fact_extraction_messages",
+    "build_conversation_summary_messages",
+    "build_story_generation_messages",
+    "build_stub_reply_messages",
+    "format_character_meta_block",
+    "get_default_persona_seed",
+    "load_character_system_prompt",
+]
 
 # ``app/llm/prompts.py`` → ``app/prompts/character_system.txt``
 _CHARACTER_SYSTEM_PATH = (
@@ -104,6 +120,8 @@ def build_stub_reply_messages(
     history: Sequence[Mapping[str, str]],
     user_message: str,
     persona: str | None = None,
+    *,
+    character: Mapping[str, Any] | object | None = None,
 ) -> list[dict[str, str]]:
     """Build reply messages via the canonical prompt builder.
 
@@ -124,6 +142,7 @@ def build_stub_reply_messages(
         user_message=user_message,
         persona=persona_text,
         mood=None,
+        character=character,
     )
 
 

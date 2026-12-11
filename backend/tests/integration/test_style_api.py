@@ -85,11 +85,15 @@ def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
-async def _read_sse_body(client: AsyncClient, message_id: str) -> str:
+async def _read_sse_body(
+    client: AsyncClient,
+    conversation_id: str,
+    message_id: str,
+) -> str:
     """Consume the reply SSE stream and return the raw body text."""
     async with client.stream(
         "GET",
-        f"/api/chat/messages/{message_id}/reply/stream",
+        f"/api/conversations/{conversation_id}/messages/{message_id}/reply/stream",
     ) as stream_response:
         assert stream_response.status_code == 200
         content_type = stream_response.headers.get("content-type", "")
@@ -98,6 +102,31 @@ async def _read_sse_body(client: AsyncClient, message_id: str) -> str:
         async for text in stream_response.aiter_text():
             body += text
     return body
+
+
+async def _create_character_and_conversation(
+    client: AsyncClient,
+    *,
+    name: str = "Мира",
+) -> dict[str, str]:
+    """Create a character and a conversation for conversation-scoped chat APIs."""
+    create_character = await client.post(
+        "/api/characters",
+        json={"name": name, "system_prompt": ""},
+    )
+    assert create_character.status_code == 201
+    character = create_character.json()["character"]
+    character_id = character["id"]
+
+    create_conversation = await client.post(
+        f"/api/characters/{character_id}/conversations",
+        json={"title": "Стиль"},
+    )
+    assert create_conversation.status_code == 201
+    conversation = create_conversation.json()["conversation"]
+    assert conversation["character_id"] == character_id
+
+    return {"character_id": character_id, "conversation_id": conversation["id"]}
 
 
 async def _create_character_message(
@@ -114,8 +143,11 @@ async def _create_character_message(
     fake_llm.fail_after = None
     fake_llm.chunks = reply_chunks or ["Привет! ", "У меня всё хорошо."]
 
+    ids = await _create_character_and_conversation(client)
+    conversation_id = ids["conversation_id"]
+
     create_response = await client.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": user_text},
     )
     assert create_response.status_code == 201
@@ -124,7 +156,7 @@ async def _create_character_message(
     assert user_message["status"] == "completed"
     user_message_id = user_message["id"]
 
-    body = await _read_sse_body(client, user_message_id)
+    body = await _read_sse_body(client, conversation_id, user_message_id)
     events = _parse_sse_events(body)
     event_names = [name for name, _ in events]
     assert "reply_completed" in event_names
@@ -136,6 +168,7 @@ async def _create_character_message(
     assert completed["message_id"] == user_message_id
 
     return {
+        "conversation_id": conversation_id,
         "user_message_id": user_message_id,
         "character_message_id": reply_message_id,
     }

@@ -13,6 +13,21 @@ from httpx import AsyncClient
 from tests.conftest import FakeLLMClient
 
 
+async def _bootstrap_conversation(client: AsyncClient) -> str:
+    char_resp = await client.post(
+        "/api/characters",
+        json={"name": "Тест", "city": "Калининград", "country": "Россия"},
+    )
+    assert char_resp.status_code == 201
+    character_id = char_resp.json()["character"]["id"]
+    conv_resp = await client.post(
+        f"/api/characters/{character_id}/conversations",
+        json={"title": "Тест"},
+    )
+    assert conv_resp.status_code == 201
+    return conv_resp.json()["conversation"]["id"]
+
+
 def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
     """Parse named SSE events with JSON data payloads from a response body."""
     events: list[tuple[str, dict[str, Any]]] = []
@@ -34,11 +49,15 @@ def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
-async def _read_sse_body(client: AsyncClient, message_id: str) -> str:
+async def _read_sse_body(
+    client: AsyncClient,
+    conversation_id: str,
+    message_id: str,
+) -> str:
     """Consume the reply SSE stream and return the raw body text."""
     async with client.stream(
         "GET",
-        f"/api/chat/messages/{message_id}/reply/stream",
+        f"/api/conversations/{conversation_id}/messages/{message_id}/reply/stream",
     ) as stream_response:
         assert stream_response.status_code == 200
         content_type = stream_response.headers.get("content-type", "")
@@ -56,9 +75,10 @@ async def test_send_message_and_sse_reply_happy_path(
     """POST persists the user message; SSE streams start/chunks/done; reply stored."""
     fake_llm.chunks = ["Привет! ", "Как дела?"]
     expected_content = "".join(fake_llm.chunks)
+    conversation_id = await _bootstrap_conversation(client)
 
     create_response = await client.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": "Здравствуй"},
     )
     assert create_response.status_code == 201
@@ -70,7 +90,7 @@ async def test_send_message_and_sse_reply_happy_path(
     message_id = user_message["id"]
     assert message_id
 
-    body = await _read_sse_body(client, message_id)
+    body = await _read_sse_body(client, conversation_id, message_id)
 
     events = _parse_sse_events(body)
     event_names = [name for name, _ in events]
@@ -99,7 +119,9 @@ async def test_send_message_and_sse_reply_happy_path(
     assert completed["message_id"] == message_id
     assert completed["reply_message_id"] == reply_message_id
 
-    history_response = await client.get("/api/chat/messages")
+    history_response = await client.get(
+        f"/api/conversations/{conversation_id}/messages"
+    )
     assert history_response.status_code == 200
     messages = history_response.json()["messages"]
     assert len(messages) == 2
@@ -126,15 +148,16 @@ async def test_failed_stream_emits_reply_failed_and_hides_partial(
     partial = "Частичный текст"
     fake_llm.chunks = [partial]
     fake_llm.fail_after = 1
+    conversation_id = await _bootstrap_conversation(client)
 
     create_response = await client.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": "Вызови ошибку"},
     )
     assert create_response.status_code == 201
     message_id = create_response.json()["message"]["id"]
 
-    body = await _read_sse_body(client, message_id)
+    body = await _read_sse_body(client, conversation_id, message_id)
     events = _parse_sse_events(body)
     event_names = [name for name, _ in events]
 
@@ -152,7 +175,9 @@ async def test_failed_stream_emits_reply_failed_and_hides_partial(
     assert error["message"]
     assert "api_key" not in error["message"].lower()
 
-    history_response = await client.get("/api/chat/messages")
+    history_response = await client.get(
+        f"/api/conversations/{conversation_id}/messages"
+    )
     assert history_response.status_code == 200
     messages = history_response.json()["messages"]
     user_messages = [item for item in messages if item["role"] == "user"]
@@ -179,39 +204,44 @@ async def test_retry_same_message_no_duplicate_user_message(
     """Retry uses the same user message id and never creates a duplicate user row."""
     fake_llm.chunks = ["Обрыв "]
     fake_llm.fail_after = 1
+    conversation_id = await _bootstrap_conversation(client)
 
     create_response = await client.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": "Повтори ответ"},
     )
     assert create_response.status_code == 201
     message_id = create_response.json()["message"]["id"]
 
-    failed_body = await _read_sse_body(client, message_id)
+    failed_body = await _read_sse_body(client, conversation_id, message_id)
     failed_events = _parse_sse_events(failed_body)
     assert failed_events[-1][0] == "reply_failed"
 
-    retry_response = await client.post(f"/api/chat/messages/{message_id}/retry")
+    retry_response = await client.post(
+        f"/api/conversations/{conversation_id}/messages/{message_id}/retry"
+    )
     assert retry_response.status_code == 202
     retry_payload = retry_response.json()
     assert retry_payload["message_id"] == message_id
     assert retry_payload["status"] == "pending"
     assert retry_payload["stream_url"] == (
-        f"/api/chat/messages/{message_id}/reply/stream"
+        f"/api/conversations/{conversation_id}/messages/{message_id}/reply/stream"
     )
 
     fake_llm.fail_after = None
     fake_llm.chunks = ["Успешный ", "ответ"]
     expected = "".join(fake_llm.chunks)
 
-    success_body = await _read_sse_body(client, message_id)
+    success_body = await _read_sse_body(client, conversation_id, message_id)
     success_events = _parse_sse_events(success_body)
     assert success_events[0][0] == "reply_started"
     assert success_events[-1][0] == "reply_completed"
     assert success_events[-1][1]["content"] == expected
     assert success_events[-1][1]["message_id"] == message_id
 
-    history_response = await client.get("/api/chat/messages")
+    history_response = await client.get(
+        f"/api/conversations/{conversation_id}/messages"
+    )
     assert history_response.status_code == 200
     messages = history_response.json()["messages"]
     user_messages = [item for item in messages if item["role"] == "user"]
@@ -258,14 +288,16 @@ async def test_memory_background_processing_does_not_delay_reply_stream(
         slow_memory_processing,
     )
 
+    conversation_id = await _bootstrap_conversation(client)
+
     create_response = await client.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": "Привет, запомни меня"},
     )
     assert create_response.status_code == 201
     message_id = create_response.json()["message"]["id"]
 
-    body = await _read_sse_body(client, message_id)
+    body = await _read_sse_body(client, conversation_id, message_id)
     events = _parse_sse_events(body)
     event_names = [name for name, _ in events]
 

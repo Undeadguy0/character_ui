@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -13,18 +14,26 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.evaluator.base import EvaluationInput
 from app.evaluator.fallback import EvaluatorFailureReason, SafeEmotionEvaluator
-from app.llm.prompts import build_stub_reply_messages
-from app.models.character import DEFAULT_CHARACTER_ID, CharacterProfile
+
+# (no stub prompt fallback: explicit character context is required)
+from app.models.character import CharacterProfile
+from app.models.character_friend import CharacterFriend
+from app.models.conversation import Conversation
 from app.models.message import (
-    DEFAULT_CONVERSATION_ID,
+    Message as MessageModel,
+)
+from app.models.message import (
     MessageRole,
     MessageStatus,
     MessageType,
 )
-from app.models.message import Message as MessageModel
 from app.schemas.chat import ErrorObject
 from app.schemas.chat import Message as MessageDTO
-from app.services.character_bootstrap import ensure_default_character
+from app.services.character_service import CharacterNotFoundError
+from app.services.conversation_service import (
+    ConversationNotFoundError,
+    ConversationOwnershipError,
+)
 from app.services.memory_service import MemoryContext, MemoryService
 from app.services.mood_service import MoodService, mood_vector_from_state
 from app.services.prompt_builder import build_reply_messages
@@ -38,6 +47,19 @@ ASSESSMENT_UNAVAILABLE_MESSAGE = "Эмоциональная оценка нед
 STORY_GAP_TIMEOUT_SECONDS = 10.0
 STORY_PROMPT_TIMELINE_LIMIT = 5
 NEWS_PROMPT_LIMIT = 5
+
+
+@dataclass(slots=True, frozen=True)
+class CharacterPromptContext:
+    """Prompt-only character context (avoids async lazy relationship access)."""
+
+    name: str
+    system_prompt: str
+    backstory: str | None
+    lore: str | None
+    city: str | None
+    country: str | None
+    friends: list[dict[str, str | None]]
 
 
 class ChatServiceError(Exception):
@@ -79,7 +101,7 @@ class SupportsStreamChat(Protocol):
 
 
 class ChatService:
-    """Persist-before-generate chat flow for the default conversation."""
+    """Persist-before-generate chat flow for an explicit conversation context."""
 
     # Process-wide set of user message ids with an active stream attempt.
     _in_flight_message_ids: set[str] = set()
@@ -110,57 +132,109 @@ class ChatService:
         self.assessment_unavailable: bool = False
         self.assessment_unavailable_reason: EvaluatorFailureReason | None = None
 
-    async def create_user_message(self, content: str) -> MessageDTO:
+    async def create_user_message(
+        self,
+        content: str,
+        *,
+        character_id: str,
+        conversation_id: str,
+    ) -> MessageDTO:
         """Store a completed user message before reply generation starts."""
         normalized = content.strip()
         if not normalized:
             raise ValueError("Message content must not be empty or whitespace-only")
 
+        conversation = await self._resolve_conversation(character_id, conversation_id)
         message = MessageModel(
             role=MessageRole.USER,
             content=normalized,
             status=MessageStatus.COMPLETED,
-            conversation_id=DEFAULT_CONVERSATION_ID,
+            conversation_id=conversation.id,
         )
         self._session.add(message)
+        conversation.updated_at = datetime.now(UTC)
         await self._session.commit()
         await self._session.refresh(message)
         return self._to_dto(message)
 
-    async def generate_reply(self, user_message_id: str) -> MessageDTO:
+    async def generate_reply(
+        self,
+        user_message_id: str,
+        *,
+        character_id: str,
+        conversation_id: str,
+    ) -> MessageDTO:
         """Create a pending character reply, stream the LLM, persist completed."""
-        async for _event in self.stream_reply(user_message_id):
+        async for _event in self.stream_reply(
+            user_message_id,
+            character_id=character_id,
+            conversation_id=conversation_id,
+        ):
             pass
-        reply = await self._latest_reply_for(user_message_id)
+        reply = await self._latest_reply_for(user_message_id, conversation_id)
         if reply is None:
             msg = f"No character reply found for user message {user_message_id!r}"
             raise RuntimeError(msg)
         return self._to_dto(reply)
 
-    async def start_reply_stream(self, user_message_id: str) -> AsyncIterator[str]:
+    async def start_reply_stream(
+        self,
+        user_message_id: str,
+        *,
+        character_id: str,
+        conversation_id: str,
+    ) -> AsyncIterator[str]:
         """Acquire a reply attempt and return the SSE event iterator.
 
         Raises before any event is produced so HTTP handlers can map 404/409.
         """
-        user_message, reply = await self._acquire_reply_attempt(user_message_id)
-        return self._stream_reply_events(user_message, reply)
+        character = await self._load_character_context(character_id)
+        conversation = await self._resolve_conversation(character_id, conversation_id)
+        user_message, reply = await self._acquire_reply_attempt(
+            user_message_id,
+            conversation_id=conversation.id,
+        )
+        return self._stream_reply_events(
+            user_message,
+            reply,
+            character_id=character_id,
+            conversation=conversation,
+            character=character,
+        )
 
-    async def stream_reply(self, user_message_id: str) -> AsyncIterator[str]:
+    async def stream_reply(
+        self,
+        user_message_id: str,
+        *,
+        character_id: str,
+        conversation_id: str,
+    ) -> AsyncIterator[str]:
         """Yield SSE events while generating a character reply."""
-        events = await self.start_reply_stream(user_message_id)
+        events = await self.start_reply_stream(
+            user_message_id,
+            character_id=character_id,
+            conversation_id=conversation_id,
+        )
         async for event in events:
             yield event
 
-    async def retry_reply(self, user_message_id: str) -> MessageDTO:
+    async def retry_reply(
+        self,
+        user_message_id: str,
+        *,
+        character_id: str,
+        conversation_id: str,
+    ) -> MessageDTO:
         """Reset a failed reply attempt for the same user message (failed→pending)."""
-        await self._get_user_message(user_message_id)
+        conversation = await self._resolve_conversation(character_id, conversation_id)
+        await self._get_user_message_in_conversation(user_message_id, conversation.id)
         if user_message_id in ChatService._in_flight_message_ids:
             raise ReplyConflictError(
                 code="reply_in_progress",
                 message="Ответ уже генерируется. Дождитесь завершения.",
             )
 
-        latest = await self._latest_reply_for(user_message_id)
+        latest = await self._latest_reply_for(user_message_id, conversation.id)
         if latest is None or latest.status != MessageStatus.FAILED:
             raise ReplyConflictError(
                 code="reply_not_retryable",
@@ -168,18 +242,27 @@ class ChatService:
             )
 
         self._reset_reply_attempt(latest)
+        conversation.updated_at = datetime.now(UTC)
         await self._session.commit()
         await self._session.refresh(latest)
         return self._to_dto(latest)
 
-    async def list_messages(self) -> list[MessageDTO]:
-        """Return default-conversation messages in chronological order."""
-        rows = await self._load_messages()
+    async def list_messages(
+        self,
+        *,
+        character_id: str,
+        conversation_id: str,
+    ) -> list[MessageDTO]:
+        """Return conversation messages in chronological order."""
+        conversation = await self._resolve_conversation(character_id, conversation_id)
+        rows = await self._load_messages(conversation.id)
         return [self._to_dto(row) for row in rows]
 
     async def create_news_card_message(
         self,
         *,
+        character_id: str,
+        conversation_id: str,
         source_name: str,
         original_url: str,
         title: str | None = None,
@@ -207,12 +290,13 @@ class ChatService:
         if normalized_summary == "":
             normalized_summary = None
 
+        conversation = await self._resolve_conversation(character_id, conversation_id)
         message = MessageModel(
             role=MessageRole.CHARACTER,
             content=content.strip() if isinstance(content, str) else "",
             status=MessageStatus.COMPLETED,
             message_type=MessageType.NEWS_CARD,
-            conversation_id=DEFAULT_CONVERSATION_ID,
+            conversation_id=conversation.id,
             source_name=normalized_source,
             original_url=normalized_url,
             title=normalized_title,
@@ -220,6 +304,7 @@ class ChatService:
             is_fiction=False,
         )
         self._session.add(message)
+        conversation.updated_at = datetime.now(UTC)
         await self._session.commit()
         await self._session.refresh(message)
         return self._to_dto(message)
@@ -227,9 +312,14 @@ class ChatService:
     async def _acquire_reply_attempt(
         self,
         user_message_id: str,
+        *,
+        conversation_id: str,
     ) -> tuple[MessageModel, MessageModel]:
         """Mark generation in-flight and return (user_message, pending reply)."""
-        user_message = await self._get_user_message(user_message_id)
+        user_message = await self._get_user_message_in_conversation(
+            user_message_id,
+            conversation_id,
+        )
         if user_message_id in ChatService._in_flight_message_ids:
             raise ReplyConflictError(
                 code="reply_in_progress",
@@ -238,7 +328,7 @@ class ChatService:
 
         ChatService._in_flight_message_ids.add(user_message_id)
         try:
-            latest = await self._latest_reply_for(user_message_id)
+            latest = await self._latest_reply_for(user_message_id, conversation_id)
             if latest is not None and latest.status in (
                 MessageStatus.PENDING,
                 MessageStatus.FAILED,
@@ -266,13 +356,22 @@ class ChatService:
         self,
         user_message: MessageModel,
         reply: MessageModel,
+        *,
+        character_id: str,
+        conversation: Conversation,
+        character: CharacterPromptContext,
     ) -> AsyncIterator[str]:
         """Stream SSE events for an acquired pending reply attempt."""
         self.assessment_unavailable = False
         self.assessment_unavailable_reason = None
         try:
             # Decay / evaluate / persist mood before prompt assembly (FR-010).
-            prompt_messages = await self._prepare_reply_prompt(user_message)
+            prompt_messages = await self._prepare_reply_prompt(
+                user_message,
+                character_id=character_id,
+                conversation=conversation,
+                character=character,
+            )
             # Story-step failures are handled fail-safe but may roll back the
             # shared session; refresh the pending reply before streaming/persist.
             try:
@@ -318,17 +417,23 @@ class ChatService:
             reply.status = MessageStatus.COMPLETED
             reply.error_code = None
             reply.error_message = None
+            conversation.updated_at = datetime.now(UTC)
             await self._session.commit()
             await self._session.refresh(reply)
 
             # Post-reply memory processing runs in background and must never
             # delay or break the visible reply path.
+            known_friends = [
+                name for friend in character.friends if (name := friend.get("name"))
+            ]
             self._schedule_memory_processing(
-                character_id=DEFAULT_CHARACTER_ID,
+                character_id=character_id,
                 conversation_id=user_message.conversation_id,
                 user_message_id=user_message.id,
                 user_message=user_message.content,
                 character_reply=content,
+                character_name=character.name,
+                known_friends=known_friends,
             )
 
             yield sse.reply_completed(
@@ -364,6 +469,7 @@ class ChatService:
         self,
         *,
         user_message: MessageModel,
+        character_id: str,
     ) -> dict[str, Any] | list[object]:
         """Run story-gap generation fail-safe and return prompt timeline context.
 
@@ -384,7 +490,7 @@ class ChatService:
         try:
             await asyncio.wait_for(
                 story_service.generate_for_gap(
-                    character_id=DEFAULT_CHARACTER_ID,
+                    character_id=character_id,
                     conversation_id=conversation_id,
                     now=now,
                     exclude_message_id=user_message_id,
@@ -412,7 +518,7 @@ class ChatService:
             story_context: dict[
                 str, Any
             ] = await story_service.get_prompt_timeline_context(
-                character_id=DEFAULT_CHARACTER_ID,
+                character_id=character_id,
                 conversation_id=conversation_id,
                 limit=STORY_PROMPT_TIMELINE_LIMIT,
                 now=now,
@@ -469,6 +575,7 @@ class ChatService:
         self,
         *,
         user_message: MessageModel,
+        character_id: str,
     ) -> list[dict[str, object]]:
         """Load cached news for prompt context; never raise into the chat path.
 
@@ -482,7 +589,7 @@ class ChatService:
 
         try:
             rows = await news_service.list_news(
-                character_id=DEFAULT_CHARACTER_ID,
+                character_id=character_id,
                 limit=NEWS_PROMPT_LIMIT,
             )
         except Exception:
@@ -551,6 +658,7 @@ class ChatService:
         self,
         *,
         user_message: MessageModel,
+        character_id: str,
     ) -> object | None:
         """Load style profile for prompt context; never raise into the chat path.
 
@@ -564,7 +672,7 @@ class ChatService:
 
         try:
             profile: object | None = await style_service.get_or_create_profile(
-                DEFAULT_CHARACTER_ID
+                character_id
             )
             return profile
         except Exception:
@@ -600,61 +708,61 @@ class ChatService:
     async def _prepare_reply_prompt(
         self,
         user_message: MessageModel,
+        *,
+        character_id: str,
+        conversation: Conversation,
+        character: CharacterPromptContext,
     ) -> list[dict[str, str]]:
         """Apply mood updates (when wired) and build the LLM prompt messages."""
-        history = await self._history_for_prompt(user_message_id=user_message.id)
+        history = await self._history_for_prompt(
+            user_message_id=user_message.id,
+            conversation_id=conversation.id,
+        )
         # Feature 004: fail-safe story-gap generation before prompt assembly.
         # Any failure/timeout is contained inside the helper; chat continues.
         story_context = await self._run_story_gap_generation_safe(
             user_message=user_message,
+            character_id=character_id,
         )
         # Feature 005: fail-safe cached-news load before prompt assembly.
         # RSS/news read failures must never block reply generation.
-        news_context = await self._load_news_context_safe(user_message=user_message)
+        news_context = await self._load_news_context_safe(
+            user_message=user_message,
+            character_id=character_id,
+        )
         # Feature 005: fail-safe style profile load before prompt assembly.
         # Style load/create failures must never block reply generation.
-        style_context = await self._load_style_context_safe(user_message=user_message)
+        style_context = await self._load_style_context_safe(
+            user_message=user_message,
+            character_id=character_id,
+        )
 
         mood_service = self._mood_service
         safe_evaluator = self._safe_evaluator
         if mood_service is None or safe_evaluator is None:
-            persona, memory_context = await self._load_persona_and_memory(
-                user_message=user_message,
+            memory_context = await self._load_memory_context_safe(
+                user_message,
+                character_id=character_id,
             )
-            return (
-                build_stub_reply_messages(
-                    history,
-                    user_message.content,
-                    persona=persona,
-                )
-                if persona is None
-                else build_reply_messages(
-                    history=history,
-                    user_message=user_message.content,
-                    persona=persona,
-                    mood=None,
-                    memory_facts=memory_context.facts,
-                    memory_summary=memory_context.summary_text,
-                    stories=story_context,
-                    news=news_context,
-                    style=style_context,
-                )
+            return build_reply_messages(
+                history=history,
+                user_message=user_message.content,
+                persona=character.system_prompt,
+                mood=None,
+                character=character,
+                memory_facts=memory_context.facts,
+                memory_summary=memory_context.summary_text,
+                stories=story_context,
+                news=news_context,
+                style=style_context,
             )
 
         now = datetime.now(UTC)
-        await ensure_default_character(self._session, now=now)
-        profile = await self._session.get(CharacterProfile, DEFAULT_CHARACTER_ID)
+        profile = await self._session.get(CharacterProfile, character_id)
         if profile is None:
-            persona, memory_context = await self._load_persona_and_memory(
-                user_message=user_message,
-            )
-            return build_stub_reply_messages(
-                history,
-                user_message.content,
-                persona=persona,
-            )
+            raise CharacterNotFoundError(character_id)
 
-        state = await mood_service.get_or_create_state(DEFAULT_CHARACTER_ID, now=now)
+        state = await mood_service.get_or_create_state(character_id, now=now)
         state = await mood_service.apply_decay(state, profile, now)
         mood_vector = mood_vector_from_state(state)
 
@@ -682,13 +790,17 @@ class ChatService:
                 )
                 mood_vector = apply_result.mood
 
-        memory_context = await self._load_memory_context_safe(user_message)
+        memory_context = await self._load_memory_context_safe(
+            user_message,
+            character_id=character_id,
+        )
 
         return build_reply_messages(
             history=history,
             user_message=user_message.content,
-            persona=profile.system_prompt,
+            persona=character.system_prompt,
             mood=mood_vector,
+            character=character,
             memory_facts=memory_context.facts,
             memory_summary=memory_context.summary_text,
             stories=story_context,
@@ -696,32 +808,17 @@ class ChatService:
             style=style_context,
         )
 
-    async def _load_persona_and_memory(
-        self,
-        *,
-        user_message: MessageModel,
-    ) -> tuple[str | None, MemoryContext]:
-        """Load canonical persona (if available) and memory for fallback paths."""
-        persona: str | None = None
-        try:
-            profile = await self._session.get(CharacterProfile, DEFAULT_CHARACTER_ID)
-            if profile is not None and profile.system_prompt.strip():
-                persona = profile.system_prompt
-        except Exception:
-            logger.exception("Failed to load character profile for prompt fallback")
-        memory_context = await self._load_memory_context_safe(user_message)
-        return persona, memory_context
-
     async def _load_memory_context_safe(
         self,
         user_message: MessageModel,
+        *,
+        character_id: str,
     ) -> MemoryContext:
         """Load relevant memory context; never raise into the chat path."""
         try:
             return await self._memory_service.load_memory_context(
                 self._session,
-                character_id=DEFAULT_CHARACTER_ID,
-                conversation_id=user_message.conversation_id,
+                character_id=character_id,
                 current_message=user_message.content,
             )
         except Exception:
@@ -736,6 +833,8 @@ class ChatService:
         user_message_id: str,
         user_message: str,
         character_reply: str,
+        character_name: str,
+        known_friends: list[str],
     ) -> None:
         """Schedule post-reply memory extraction/summary without blocking reply."""
         try:
@@ -746,6 +845,8 @@ class ChatService:
                     user_message_id=user_message_id,
                     user_message=user_message,
                     character_reply=character_reply,
+                    character_name=character_name,
+                    known_friends=known_friends,
                 )
             )
             task.add_done_callback(self._consume_memory_task_result)
@@ -770,6 +871,8 @@ class ChatService:
         user_message_id: str,
         user_message: str,
         character_reply: str,
+        character_name: str,
+        known_friends: list[str],
     ) -> None:
         """Run memory extraction/summary in a fresh session (background)."""
         try:
@@ -792,6 +895,8 @@ class ChatService:
                         user_message_id=user_message_id,
                         user_message=user_message,
                         character_reply=character_reply,
+                        character_name=character_name,
+                        known_friends=known_friends,
                     )
                 except Exception:
                     logger.exception(
@@ -823,28 +928,92 @@ class ChatService:
         reply.error_code = None
         reply.error_message = None
 
+    async def _resolve_conversation(
+        self,
+        character_id: str,
+        conversation_id: str,
+    ) -> Conversation:
+        """Return conversation after validating ownership."""
+        conversation = await self._session.get(Conversation, conversation_id)
+        if conversation is None:
+            raise ConversationNotFoundError(conversation_id)
+        if conversation.character_id != character_id:
+            raise ConversationOwnershipError(
+                conversation_id=conversation_id,
+                character_id=character_id,
+            )
+        return conversation
+
+    async def _load_character_context(
+        self,
+        character_id: str,
+    ) -> CharacterPromptContext:
+        """Load character profile + friends for prompt/meta/memory attribution."""
+        profile = await self._session.get(CharacterProfile, character_id)
+        if profile is None:
+            raise CharacterNotFoundError(character_id)
+
+        stmt = (
+            select(CharacterFriend)
+            .where(CharacterFriend.character_id == character_id)
+            .order_by(CharacterFriend.created_at.asc(), CharacterFriend.id.asc())
+        )
+        result = await self._session.scalars(stmt)
+        friends = [
+            {
+                "name": friend.name,
+                "relationship": friend.relationship,
+                "notes": friend.notes,
+            }
+            for friend in result.all()
+        ]
+        return CharacterPromptContext(
+            name=profile.name,
+            system_prompt=profile.system_prompt,
+            backstory=profile.backstory,
+            lore=profile.lore,
+            city=profile.city,
+            country=profile.country,
+            friends=friends,
+        )
+
     async def _get_user_message(self, user_message_id: str) -> MessageModel:
         message = await self._session.get(MessageModel, user_message_id)
         if message is None or message.role != MessageRole.USER:
             raise MessageNotFoundError(user_message_id)
         return message
 
-    async def _latest_reply_for(self, user_message_id: str) -> MessageModel | None:
+    async def _get_user_message_in_conversation(
+        self,
+        user_message_id: str,
+        conversation_id: str,
+    ) -> MessageModel:
+        message = await self._get_user_message(user_message_id)
+        if message.conversation_id != conversation_id:
+            raise MessageNotFoundError(user_message_id)
+        return message
+
+    async def _latest_reply_for(
+        self,
+        user_message_id: str,
+        conversation_id: str,
+    ) -> MessageModel | None:
         stmt = (
             select(MessageModel)
             .where(
                 MessageModel.role == MessageRole.CHARACTER,
                 MessageModel.reply_to_message_id == user_message_id,
+                MessageModel.conversation_id == conversation_id,
             )
             .order_by(MessageModel.created_at.desc(), MessageModel.id.desc())
             .limit(1)
         )
         return await self._session.scalar(stmt)
 
-    async def _load_messages(self) -> list[MessageModel]:
+    async def _load_messages(self, conversation_id: str) -> list[MessageModel]:
         stmt = (
             select(MessageModel)
-            .where(MessageModel.conversation_id == DEFAULT_CONVERSATION_ID)
+            .where(MessageModel.conversation_id == conversation_id)
             .order_by(MessageModel.created_at.asc(), MessageModel.id.asc())
         )
         result = await self._session.scalars(stmt)
@@ -854,9 +1023,10 @@ class ChatService:
         self,
         *,
         user_message_id: str,
+        conversation_id: str,
     ) -> list[dict[str, str]]:
         """Return completed messages before the target user message."""
-        rows = await self._load_messages()
+        rows = await self._load_messages(conversation_id)
         history: list[dict[str, str]] = []
         for row in rows:
             if row.id == user_message_id:

@@ -6,7 +6,6 @@ import json
 from typing import Any
 
 from app.models.message import (
-    DEFAULT_CONVERSATION_ID,
     Message,
     MessageRole,
     MessageStatus,
@@ -16,6 +15,21 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from tests.conftest import FakeLLMClient
+
+
+async def _bootstrap_conversation(client: AsyncClient) -> str:
+    char_resp = await client.post(
+        "/api/characters",
+        json={"name": "Тест", "city": "Калининград", "country": "Россия"},
+    )
+    assert char_resp.status_code == 201
+    character_id = char_resp.json()["character"]["id"]
+    conv_resp = await client.post(
+        f"/api/characters/{character_id}/conversations",
+        json={"title": "Тест"},
+    )
+    assert conv_resp.status_code == 201
+    return conv_resp.json()["conversation"]["id"]
 
 
 def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
@@ -39,11 +53,15 @@ def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
-async def _read_sse_body(client: AsyncClient, message_id: str) -> str:
+async def _read_sse_body(
+    client: AsyncClient,
+    conversation_id: str,
+    message_id: str,
+) -> str:
     """Consume the reply SSE stream and return the raw body text."""
     async with client.stream(
         "GET",
-        f"/api/chat/messages/{message_id}/reply/stream",
+        f"/api/conversations/{conversation_id}/messages/{message_id}/reply/stream",
     ) as stream_response:
         assert stream_response.status_code == 200
         body = ""
@@ -54,6 +72,8 @@ async def _read_sse_body(client: AsyncClient, message_id: str) -> str:
 
 async def _insert_news_card(
     session_factory: async_sessionmaker[AsyncSession],
+    *,
+    conversation_id: str,
     **overrides: Any,
 ) -> Message:
     """Persist a real news-card timeline item directly in the test DB."""
@@ -62,7 +82,7 @@ async def _insert_news_card(
         "content": "В городе открылся новый парк.",
         "status": MessageStatus.COMPLETED,
         "message_type": MessageType.NEWS_CARD,
-        "conversation_id": DEFAULT_CONVERSATION_ID,
+        "conversation_id": conversation_id,
         "source_name": "Калининград.Ru",
         "original_url": "https://example.test/news/park-opening",
         "title": "Новый парк",
@@ -84,22 +104,26 @@ async def test_chat_history_lists_news_card_as_distinct_type_with_source_url(
     fake_llm: FakeLLMClient,
 ) -> None:
     """News card is listed as a distinct timeline type with a real source URL."""
-    news_card = await _insert_news_card(session_factory)
+    conversation_id = await _bootstrap_conversation(client)
+    news_card = await _insert_news_card(
+        session_factory,
+        conversation_id=conversation_id,
+    )
 
     fake_llm.chunks = ["Привет!"]
     create_response = await client.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": "Что нового?"},
     )
     assert create_response.status_code == 201
     user_message_id = create_response.json()["message"]["id"]
 
-    body = await _read_sse_body(client, user_message_id)
+    body = await _read_sse_body(client, conversation_id, user_message_id)
     events = _parse_sse_events(body)
     assert events[-1][0] == "reply_completed"
     reply_message_id = events[-1][1]["reply_message_id"]
 
-    response = await client.get("/api/chat/messages")
+    response = await client.get(f"/api/conversations/{conversation_id}/messages")
     assert response.status_code == 200
     messages = response.json()["messages"]
 
@@ -144,8 +168,10 @@ async def test_user_character_retry_flow_unchanged_with_news_card_present(
     fake_llm: FakeLLMClient,
 ) -> None:
     """Retry flow remains unchanged when a news-card timeline item exists."""
+    conversation_id = await _bootstrap_conversation(client)
     await _insert_news_card(
         session_factory,
+        conversation_id=conversation_id,
         source_name="Городской портал",
         original_url="https://example.test/news/weather",
         title="Погода",
@@ -157,32 +183,34 @@ async def test_user_character_retry_flow_unchanged_with_news_card_present(
     fake_llm.fail_after = 1
 
     create_response = await client.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": "Повтори ответ"},
     )
     assert create_response.status_code == 201
     message_id = create_response.json()["message"]["id"]
 
-    failed_body = await _read_sse_body(client, message_id)
+    failed_body = await _read_sse_body(client, conversation_id, message_id)
     failed_events = _parse_sse_events(failed_body)
     assert failed_events[0][0] == "reply_started"
     assert failed_events[-1][0] == "reply_failed"
     assert failed_events[-1][1]["error"]["code"] == "reply_generation_failed"
 
-    retry_response = await client.post(f"/api/chat/messages/{message_id}/retry")
+    retry_response = await client.post(
+        f"/api/conversations/{conversation_id}/messages/{message_id}/retry"
+    )
     assert retry_response.status_code == 202
     retry_payload = retry_response.json()
     assert retry_payload["message_id"] == message_id
     assert retry_payload["status"] == "pending"
     assert retry_payload["stream_url"] == (
-        f"/api/chat/messages/{message_id}/reply/stream"
+        f"/api/conversations/{conversation_id}/messages/{message_id}/reply/stream"
     )
 
     fake_llm.fail_after = None
     fake_llm.chunks = ["Успешный ", "ответ"]
     expected = "".join(fake_llm.chunks)
 
-    success_body = await _read_sse_body(client, message_id)
+    success_body = await _read_sse_body(client, conversation_id, message_id)
     success_events = _parse_sse_events(success_body)
     assert success_events[0][0] == "reply_started"
     assert "reply_completed" in [name for name, _ in success_events]
@@ -190,7 +218,9 @@ async def test_user_character_retry_flow_unchanged_with_news_card_present(
     assert success_events[-1][1]["message_id"] == message_id
     assert success_events[-1][1]["content"] == expected
 
-    history_response = await client.get("/api/chat/messages")
+    history_response = await client.get(
+        f"/api/conversations/{conversation_id}/messages"
+    )
     assert history_response.status_code == 200
     messages = history_response.json()["messages"]
 

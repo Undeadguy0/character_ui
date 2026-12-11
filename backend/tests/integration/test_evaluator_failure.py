@@ -24,10 +24,8 @@ from app.emotions.types import DEFAULT_BASELINE
 from app.evaluator.base import EvaluationInput, EvaluationResult
 from app.evaluator.fallback import SafeEmotionEvaluator, wrap_evaluator
 from app.evaluator.http_json import EvaluatorMappingError
-from app.models.character import DEFAULT_CHARACTER_ID
 from app.models.emotion_log import EmotionLog
 from app.models.mood import MoodState
-from app.services.character_bootstrap import ensure_default_character
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -78,6 +76,22 @@ def _mood_snapshot(state: MoodState) -> dict[str, float]:
     return {axis: float(getattr(state, axis)) for axis in MOOD_AXES}
 
 
+async def _bootstrap_conversation(client: AsyncClient) -> tuple[str, str]:
+    """Create character+conversation; return (character_id, conversation_id)."""
+    char_resp = await client.post(
+        "/api/characters",
+        json={"name": "Тест", "city": "Калининград", "country": "Россия"},
+    )
+    assert char_resp.status_code == 201
+    character_id = char_resp.json()["character"]["id"]
+    conv_resp = await client.post(
+        f"/api/characters/{character_id}/conversations",
+        json={"title": "Тест"},
+    )
+    assert conv_resp.status_code == 201
+    return character_id, conv_resp.json()["conversation"]["id"]
+
+
 def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
     """Parse named SSE events with JSON data payloads from a response body."""
     events: list[tuple[str, dict[str, Any]]] = []
@@ -99,11 +113,15 @@ def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
-async def _read_sse_body(client: AsyncClient, message_id: str) -> str:
+async def _read_sse_body(
+    client: AsyncClient,
+    conversation_id: str,
+    message_id: str,
+) -> str:
     """Consume the reply SSE stream and return the raw body text."""
     async with client.stream(
         "GET",
-        f"/api/chat/messages/{message_id}/reply/stream",
+        f"/api/conversations/{conversation_id}/messages/{message_id}/reply/stream",
     ) as stream_response:
         assert stream_response.status_code == 200
         content_type = stream_response.headers.get("content-type", "")
@@ -117,7 +135,7 @@ async def _read_sse_body(client: AsyncClient, message_id: str) -> str:
 async def _journal_count(
     session: AsyncSession,
     *,
-    character_id: str = DEFAULT_CHARACTER_ID,
+    character_id: str,
 ) -> int:
     result = await session.execute(
         select(func.count())
@@ -229,27 +247,34 @@ async def test_evaluator_failure_reply_completes_mood_unchanged_no_journal(
     """T030: raise / timeout / malformed JSON → reply OK, mood + journal intact."""
     del failing_safe_evaluator  # parametrize id only; client already wired
 
+    character_id, conversation_id = await _bootstrap_conversation(
+        client_with_failing_evaluator
+    )
+
     async with session_factory() as session:
-        await ensure_default_character(session)
-        before_state = await session.get(MoodState, DEFAULT_CHARACTER_ID)
+        before_state = await session.get(MoodState, character_id)
         assert before_state is not None
         before = _mood_snapshot(before_state)
         assert before["joy"] == pytest.approx(DEFAULT_BASELINE)
-        assert await _journal_count(session) == 0
+        assert await _journal_count(session, character_id=character_id) == 0
 
     fake_llm.chunks = ["Ответ ", "несмотря на сбой."]
     fake_llm.fail_after = None
     expected_content = "".join(fake_llm.chunks)
 
     create_response = await client_with_failing_evaluator.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": "Проверь оценку эмоций"},
     )
     assert create_response.status_code == 201
     message_id = create_response.json()["message"]["id"]
     assert message_id
 
-    body = await _read_sse_body(client_with_failing_evaluator, message_id)
+    body = await _read_sse_body(
+        client_with_failing_evaluator,
+        conversation_id,
+        message_id,
+    )
     events = _parse_sse_events(body)
     event_names = [name for name, _ in events]
 
@@ -259,12 +284,12 @@ async def test_evaluator_failure_reply_completes_mood_unchanged_no_journal(
     assert events[-1][1]["content"] == expected_content
 
     async with session_factory() as session:
-        after_state = await session.get(MoodState, DEFAULT_CHARACTER_ID)
+        after_state = await session.get(MoodState, character_id)
         assert after_state is not None
         after = _mood_snapshot(after_state)
         # Fresh baseline seed ⇒ no decay due; failed eval must not mutate axes.
         assert after == before
-        assert await _journal_count(session) == 0
+        assert await _journal_count(session, character_id=character_id) == 0
 
 
 async def test_evaluation_unavailable_emitted_once_stream_continues(
@@ -273,21 +298,26 @@ async def test_evaluation_unavailable_emitted_once_stream_continues(
     fake_llm: FakeLLMClient,
 ) -> None:
     """T031: ``evaluation_unavailable`` once per message; SSE still completes."""
-    async with session_factory() as session:
-        await ensure_default_character(session)
+    _character_id, conversation_id = await _bootstrap_conversation(
+        client_with_raising_evaluator
+    )
 
     fake_llm.chunks = ["Диалог ", "идёт дальше."]
     fake_llm.fail_after = None
     expected_content = "".join(fake_llm.chunks)
 
     create_response = await client_with_raising_evaluator.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": "Сообщение при недоступной оценке"},
     )
     assert create_response.status_code == 201
     message_id = create_response.json()["message"]["id"]
 
-    body = await _read_sse_body(client_with_raising_evaluator, message_id)
+    body = await _read_sse_body(
+        client_with_raising_evaluator,
+        conversation_id,
+        message_id,
+    )
     events = _parse_sse_events(body)
     event_names = [name for name, _ in events]
 

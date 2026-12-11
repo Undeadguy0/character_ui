@@ -15,12 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.models.memory import ConversationSummary, MemoryFact, MemorySubjectType
-from app.models.message import (
-    DEFAULT_CONVERSATION_ID,
-    Message,
-    MessageRole,
-    MessageStatus,
-)
+from app.models.message import Message, MessageRole, MessageStatus
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -33,6 +28,29 @@ from tests.conftest import (
 )
 
 DEFAULT_CHARACTER_ID = "default"
+
+
+async def _bootstrap_conversation_for_default_character(
+    client: AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> tuple[str, str]:
+    """Create a conversation for the legacy default character.
+
+    Returns (character_id, conversation_id). Uses DEFAULT_CHARACTER_ID so tests
+    that still exercise contextless /api/memory endpoints (Phase 5 not moved)
+    observe the same character data.
+    """
+    from app.services.character_bootstrap import ensure_default_character
+
+    async with session_factory() as session:
+        await ensure_default_character(session)
+
+    conv_resp = await client.post(
+        f"/api/characters/{DEFAULT_CHARACTER_ID}/conversations",
+        json={"title": "Тест"},
+    )
+    assert conv_resp.status_code == 201
+    return DEFAULT_CHARACTER_ID, conv_resp.json()["conversation"]["id"]
 
 
 def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
@@ -56,11 +74,15 @@ def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
-async def _read_sse_body(client: AsyncClient, message_id: str) -> str:
+async def _read_sse_body(
+    client: AsyncClient,
+    conversation_id: str,
+    message_id: str,
+) -> str:
     """Consume the reply SSE stream and return the raw body text."""
     async with client.stream(
         "GET",
-        f"/api/chat/messages/{message_id}/reply/stream",
+        f"/api/conversations/{conversation_id}/messages/{message_id}/reply/stream",
     ) as stream_response:
         assert stream_response.status_code == 200
         content_type = stream_response.headers.get("content-type", "")
@@ -74,6 +96,7 @@ async def _read_sse_body(client: AsyncClient, message_id: str) -> str:
 async def _send_message_and_complete_reply(
     client: AsyncClient,
     *,
+    conversation_id: str,
     content: str,
 ) -> tuple[str, str, list[tuple[str, dict[str, Any]]]]:
     """Send a user message, consume SSE reply, and return ids/events.
@@ -82,13 +105,13 @@ async def _send_message_and_complete_reply(
         Tuple of (user_message_id, reply_message_id, parsed_sse_events).
     """
     create_response = await client.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": content},
     )
     assert create_response.status_code == 201
     user_message_id = str(create_response.json()["message"]["id"])
 
-    body = await _read_sse_body(client, user_message_id)
+    body = await _read_sse_body(client, conversation_id, user_message_id)
     events = _parse_sse_events(body)
     event_names = [name for name, _ in events]
     assert "reply_completed" in event_names, event_names
@@ -144,6 +167,7 @@ def _install_generate_chat(
 async def _seed_old_history_messages(
     session_factory: async_sessionmaker[AsyncSession],
     *,
+    conversation_id: str,
     count: int,
 ) -> list[str]:
     """Insert old completed messages to make full-history leakage detectable.
@@ -160,7 +184,7 @@ async def _seed_old_history_messages(
                 role=role,
                 content=f"OLD_HISTORY_{index:02d} уникальный маркер истории",
                 status=MessageStatus.COMPLETED,
-                conversation_id=DEFAULT_CONVERSATION_ID,
+                conversation_id=conversation_id,
                 created_at=now - timedelta(minutes=60, seconds=(count - index)),
             )
             session.add(msg)
@@ -222,6 +246,11 @@ async def test_extract_store_use_flow_includes_relevant_fact_not_full_history(
     This is a TDD test for feature 003 US1. It may fail until T013-T017 are
     implemented.
     """
+    character_id, conversation_id = await _bootstrap_conversation_for_default_character(
+        client,
+        session_factory,
+    )
+
     # Prepare fake LLM: first/second replies + extraction/summary JSON responses.
     fake_llm.chunks = ["Приятно познакомиться, Алексей!"]
     extraction_payload = make_fact_extraction_payload(
@@ -246,12 +275,17 @@ async def test_extract_store_use_flow_includes_relevant_fact_not_full_history(
     )
 
     # Seed old history so "no full raw history by default" is observable.
-    seeded_ids = await _seed_old_history_messages(session_factory, count=12)
+    seeded_ids = await _seed_old_history_messages(
+        session_factory,
+        conversation_id=conversation_id,
+        count=12,
+    )
     assert len(seeded_ids) == 12
 
     # 1) User shares a stable fact.
     _user_msg_id, _reply_id, first_events = await _send_message_and_complete_reply(
         client,
+        conversation_id=conversation_id,
         content="Меня зовут Алексей, мой любимый цвет синий.",
     )
     assert first_events[-1][0] == "reply_completed"
@@ -263,7 +297,8 @@ async def test_extract_store_use_flow_includes_relevant_fact_not_full_history(
     facts = await _list_active_memory_facts(session_factory)
     assert facts, "Expected at least one extracted memory fact to be stored"
     assert any(
-        fact.subject_type.value == "user"
+        fact.character_id == character_id
+        and fact.subject_type.value == "user"
         and ("алекс" in fact.subject_name.lower() or "алекс" in fact.content.lower())
         and "син" in fact.content.lower()
         for fact in facts
@@ -283,6 +318,7 @@ async def test_extract_store_use_flow_includes_relevant_fact_not_full_history(
         later_events,
     ) = await _send_message_and_complete_reply(
         client,
+        conversation_id=conversation_id,
         content="Напомни, какой цвет мне нравится?",
     )
     assert later_events[-1][0] == "reply_completed"
@@ -330,13 +366,17 @@ async def test_memory_extraction_failure_does_not_block_reply_or_corrupt_memory(
     - Reply SSE completes (reply_completed present), no 500.
     - Seeded memory fact remains unchanged (not corrupted/deleted/overwritten).
     """
+    character_id, conversation_id = await _bootstrap_conversation_for_default_character(
+        client,
+        session_factory,
+    )
     now = datetime.now(UTC)
     seeded_fact_id = "fact-seeded-t020"
     async with session_factory() as session:
         session.add(
             MemoryFact(
                 id=seeded_fact_id,
-                character_id=DEFAULT_CHARACTER_ID,
+                character_id=character_id,
                 subject_type=MemorySubjectType.USER,
                 subject_name="Алексей",
                 fact_key="favorite_color",
@@ -367,13 +407,13 @@ async def test_memory_extraction_failure_does_not_block_reply_or_corrupt_memory(
     fake_llm.generate_chat = _failing_generate_chat  # type: ignore[attr-defined]
 
     create_response = await client.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": "Напомни, что ты обо мне знаешь?"},
     )
     assert create_response.status_code == 201
     user_message_id = str(create_response.json()["message"]["id"])
 
-    body = await _read_sse_body(client, user_message_id)
+    body = await _read_sse_body(client, conversation_id, user_message_id)
     events = _parse_sse_events(body)
     event_names = [name for name, _ in events]
 
@@ -387,7 +427,7 @@ async def test_memory_extraction_failure_does_not_block_reply_or_corrupt_memory(
 
     async with session_factory() as session:
         result = await session.scalars(
-            select(MemoryFact).where(MemoryFact.character_id == DEFAULT_CHARACTER_ID)
+            select(MemoryFact).where(MemoryFact.character_id == character_id)
         )
         facts = list(result.all())
 
@@ -537,6 +577,13 @@ async def test_deleted_memory_fact_is_excluded_from_subsequent_prompt_context(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """T026/US3: deleted fact must not appear in prompt context after deletion."""
+    (
+        _character_id,
+        conversation_id,
+    ) = await _bootstrap_conversation_for_default_character(
+        client,
+        session_factory,
+    )
     # Prevent background extraction from adding noisy facts during this test.
     _install_generate_chat(
         fake_llm,
@@ -559,6 +606,7 @@ async def test_deleted_memory_fact_is_excluded_from_subsequent_prompt_context(
     fake_llm.chunks = ["Запомнил твой вкус."]
     await _send_message_and_complete_reply(
         client,
+        conversation_id=conversation_id,
         content="Напомни, какой напиток я люблю?",
     )
     await wait_for_background_tasks(timeout=2.0)
@@ -578,6 +626,7 @@ async def test_deleted_memory_fact_is_excluded_from_subsequent_prompt_context(
     fake_llm.chunks = ["Я помню только то, что осталось в памяти."]
     await _send_message_and_complete_reply(
         client,
+        conversation_id=conversation_id,
         content="Что ты помнишь о моих вкусах?",
     )
     await wait_for_background_tasks(timeout=2.0)

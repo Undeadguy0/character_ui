@@ -13,6 +13,22 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.conftest import FakeLLMClient
 
 
+async def _bootstrap_conversation(client: AsyncClient) -> str:
+    """Create a character + conversation and return conversation_id."""
+    char_resp = await client.post(
+        "/api/characters",
+        json={"name": "Тест", "city": "Калининград", "country": "Россия"},
+    )
+    assert char_resp.status_code == 201
+    character_id = char_resp.json()["character"]["id"]
+    conv_resp = await client.post(
+        f"/api/characters/{character_id}/conversations",
+        json={"title": "Тестовый чат"},
+    )
+    assert conv_resp.status_code == 201
+    return conv_resp.json()["conversation"]["id"]
+
+
 def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
     """Parse named SSE events with JSON data payloads from a response body."""
     events: list[tuple[str, dict[str, Any]]] = []
@@ -34,11 +50,15 @@ def _parse_sse_events(body: str) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
-async def _read_sse_body(client: AsyncClient, message_id: str) -> str:
+async def _read_sse_body(
+    client: AsyncClient,
+    conversation_id: str,
+    message_id: str,
+) -> str:
     """Consume the reply SSE stream and return the raw body text."""
     async with client.stream(
         "GET",
-        f"/api/chat/messages/{message_id}/reply/stream",
+        f"/api/conversations/{conversation_id}/messages/{message_id}/reply/stream",
     ) as stream_response:
         assert stream_response.status_code == 200
         body = ""
@@ -49,6 +69,7 @@ async def _read_sse_body(client: AsyncClient, message_id: str) -> str:
 
 async def _complete_turn(
     client: AsyncClient,
+    conversation_id: str,
     content: str,
     *,
     fake_llm: FakeLLMClient,
@@ -59,13 +80,13 @@ async def _complete_turn(
     fake_llm.fail_after = None
 
     create_response = await client.post(
-        "/api/chat/messages",
+        f"/api/conversations/{conversation_id}/messages",
         json={"content": content},
     )
     assert create_response.status_code == 201
     user_id = create_response.json()["message"]["id"]
 
-    body = await _read_sse_body(client, user_id)
+    body = await _read_sse_body(client, conversation_id, user_id)
     events = _parse_sse_events(body)
     assert events[0][0] == "reply_started"
     assert events[-1][0] == "reply_completed"
@@ -103,8 +124,9 @@ async def _make_client(
 
 
 async def test_empty_history_returns_empty_list(client: AsyncClient) -> None:
-    """GET /api/chat/messages on a fresh conversation returns an empty list."""
-    response = await client.get("/api/chat/messages")
+    """GET conversation messages on a fresh conversation returns an empty list."""
+    conversation_id = await _bootstrap_conversation(client)
+    response = await client.get(f"/api/conversations/{conversation_id}/messages")
     assert response.status_code == 200
     payload = response.json()
     assert payload == {"messages": []}
@@ -115,21 +137,24 @@ async def test_history_returns_messages_in_chronological_order(
     client: AsyncClient,
     fake_llm: FakeLLMClient,
 ) -> None:
-    """GET /api/chat/messages returns turns in original chronological order."""
+    """GET conversation messages returns turns in original chronological order."""
+    conversation_id = await _bootstrap_conversation(client)
     user1_id, reply1_id = await _complete_turn(
         client,
+        conversation_id,
         "Первое сообщение",
         fake_llm=fake_llm,
         reply_chunks=["Ответ ", "один"],
     )
     user2_id, reply2_id = await _complete_turn(
         client,
+        conversation_id,
         "Второе сообщение",
         fake_llm=fake_llm,
         reply_chunks=["Ответ ", "два"],
     )
 
-    response = await client.get("/api/chat/messages")
+    response = await client.get(f"/api/conversations/{conversation_id}/messages")
     assert response.status_code == 200
     messages = response.json()["messages"]
     assert len(messages) == 4
@@ -163,16 +188,20 @@ async def test_messages_persist_across_app_restart(
 ) -> None:
     """Messages remain after disposing the app and opening a new one on same DB."""
     expected_pairs: list[tuple[str, str, str, str]]
+    conversation_id: str
 
     async with _make_client(session_factory, fake_llm) as client:
+        conversation_id = await _bootstrap_conversation(client)
         user1_id, reply1_id = await _complete_turn(
             client,
+            conversation_id,
             "До перезапуска",
             fake_llm=fake_llm,
             reply_chunks=["Сохранённый ", "ответ"],
         )
         user2_id, reply2_id = await _complete_turn(
             client,
+            conversation_id,
             "Ещё одно до рестарта",
             fake_llm=fake_llm,
             reply_chunks=["Второй ", "сохранённый"],
@@ -182,13 +211,13 @@ async def test_messages_persist_across_app_restart(
             (user2_id, "Ещё одно до рестарта", reply2_id, "Второй сохранённый"),
         ]
 
-        before = await client.get("/api/chat/messages")
+        before = await client.get(f"/api/conversations/{conversation_id}/messages")
         assert before.status_code == 200
         assert len(before.json()["messages"]) == 4
 
     # New app instance against the same persisted SQLite file.
     async with _make_client(session_factory, fake_llm) as client2:
-        after = await client2.get("/api/chat/messages")
+        after = await client2.get(f"/api/conversations/{conversation_id}/messages")
         assert after.status_code == 200
         messages = after.json()["messages"]
         assert len(messages) == 4

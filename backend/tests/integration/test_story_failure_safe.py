@@ -22,6 +22,7 @@ import pytest
 from app.evaluator.base import EvaluationInput, EvaluationResult
 from app.evaluator.fallback import SafeEmotionEvaluator, wrap_evaluator
 from app.models.character import DEFAULT_CHARACTER_ID
+from app.models.conversation import Conversation
 from app.models.emotion_log import EmotionLog, EmotionSourceType
 from app.models.message import (
     DEFAULT_CONVERSATION_ID,
@@ -131,6 +132,26 @@ class RaisingEmotionEvaluator:
         raise RuntimeError("simulated evaluator crash")
 
 
+async def _ensure_default_conversation(
+    session: AsyncSession,
+    *,
+    character_id: str = DEFAULT_CHARACTER_ID,
+    conversation_id: str = DEFAULT_CONVERSATION_ID,
+) -> Conversation:
+    """Ensure a conversation row exists for service-level chat tests."""
+    existing = await session.get(Conversation, conversation_id)
+    if existing is not None:
+        return existing
+    conversation = Conversation(
+        id=conversation_id,
+        character_id=character_id,
+        title="Тестовый чат",
+    )
+    session.add(conversation)
+    await session.flush()
+    return conversation
+
+
 async def _seed_previous_user_message(
     session_factory: async_sessionmaker[AsyncSession],
     *,
@@ -142,6 +163,7 @@ async def _seed_previous_user_message(
     moment = created_at or (datetime.now(UTC) - timedelta(hours=2))
     async with open_db_session(session_factory) as session:
         await ensure_default_character(session)
+        await _ensure_default_conversation(session, conversation_id=conversation_id)
         message = Message(
             role=MessageRole.USER,
             content=content,
@@ -222,10 +244,19 @@ async def test_generation_invalid_json_does_not_break_chat_or_persist_story(
 
     async with open_db_session(session_factory) as session:
         await ensure_default_character(session)
+        await _ensure_default_conversation(session)
         service = _make_chat_service(session, llm=llm, safe_evaluator=safe_evaluator)
 
-        user_message = await service.create_user_message("Я вернулся")
-        reply = await service.generate_reply(user_message.id)
+        user_message = await service.create_user_message(
+            "Я вернулся",
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+        )
+        reply = await service.generate_reply(
+            user_message.id,
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+        )
 
     assert reply.role == MessageRole.CHARACTER
     assert reply.status == MessageStatus.COMPLETED
@@ -258,10 +289,19 @@ async def test_generation_exception_does_not_break_chat_or_persist_story(
 
     async with open_db_session(session_factory) as session:
         await ensure_default_character(session)
+        await _ensure_default_conversation(session)
         service = _make_chat_service(session, llm=llm, safe_evaluator=safe_evaluator)
 
-        user_message = await service.create_user_message("Что нового?")
-        reply = await service.generate_reply(user_message.id)
+        user_message = await service.create_user_message(
+            "Что нового?",
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+        )
+        reply = await service.generate_reply(
+            user_message.id,
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+        )
 
     assert reply.status == MessageStatus.COMPLETED
     assert reply.content == "Все в порядке."
@@ -299,10 +339,19 @@ async def test_consistency_check_invalid_json_rejects_candidate_no_timeline_row(
 
     async with open_db_session(session_factory) as session:
         await ensure_default_character(session)
+        await _ensure_default_conversation(session)
         service = _make_chat_service(session, llm=llm, safe_evaluator=safe_evaluator)
 
-        user_message = await service.create_user_message("Я снова здесь")
-        reply = await service.generate_reply(user_message.id)
+        user_message = await service.create_user_message(
+            "Я снова здесь",
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+        )
+        reply = await service.generate_reply(
+            user_message.id,
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+        )
 
     # Chat must continue normally.
     assert reply.status == MessageStatus.COMPLETED
@@ -343,10 +392,19 @@ async def test_consistency_check_exception_rejects_candidate_no_timeline_row(
 
     async with open_db_session(session_factory) as session:
         await ensure_default_character(session)
+        await _ensure_default_conversation(session)
         service = _make_chat_service(session, llm=llm, safe_evaluator=safe_evaluator)
 
-        user_message = await service.create_user_message("Привет")
-        reply = await service.generate_reply(user_message.id)
+        user_message = await service.create_user_message(
+            "Привет",
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+        )
+        reply = await service.generate_reply(
+            user_message.id,
+            character_id=DEFAULT_CHARACTER_ID,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+        )
 
     assert reply.status == MessageStatus.COMPLETED
     assert reply.content == "Продолжаем общение."

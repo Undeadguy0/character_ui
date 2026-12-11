@@ -1,14 +1,19 @@
-"""Unit tests for 3-layer prompt assembly (Feature 002 / T024).
+"""Unit tests for prompt assembly (Features 002/003/004/005/006 + 008).
 
-Asserts ``app.services.prompt_builder.build_reply_messages`` (T026) returns an
-OpenAI-style message list with three separate blocks:
+Asserts ``app.services.prompt_builder.build_reply_messages`` returns an
+OpenAI-style message list with separate blocks in stable order:
 
-1. stable persona (system)
-2. current mood with Russian axis labels (system, distinct from persona)
-3. conversation history (+ current user turn)
+1. stable persona (system) - from profile.system_prompt or seed fallback
+2. character meta (system) - explicit name/bio/lore/city/country/friends
+3. current mood (system)
+4. memory (system)
+5. style (system)
+6. stories (system)
+7. news (system)
+8. recent bounded chat history
+9. current user message
 
-The mood block must reflect the supplied six-axis vector. Collection/import
-fails until T026 lands ``backend/app/services/prompt_builder.py``.
+Also asserts ``format_character_meta_block`` renders the 008 contract format.
 """
 
 from __future__ import annotations
@@ -17,7 +22,10 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 from app.emotions.types import EmotionAxis, EmotionVector
-from app.services.prompt_builder import build_reply_messages
+from app.services.prompt_builder import (
+    build_reply_messages,
+    format_character_meta_block,
+)
 
 # ТЗ §2 / design content.json short Russian labels for the six axes.
 _AXIS_LABEL_RU: Mapping[EmotionAxis, str] = {
@@ -47,6 +55,26 @@ _HISTORY: list[dict[str, str]] = [
 
 _USER_MESSAGE = "Мне сегодня очень радостно!"
 
+_CHARACTER: dict[str, object] = {
+    "name": "Мира",
+    "backstory": "Живёт в Калининграде и любит море.",
+    "lore": "Ведёт дневник наблюдений.",
+    "city": "Калининград",
+    "country": "Россия",
+    "friends": [
+        {"name": "Алексей", "relationship": "друг", "notes": "любит кофе"},
+    ],
+}
+
+_NAME_ONLY_CHARACTER: dict[str, object] = {
+    "name": "Одинокий персонаж",
+    "backstory": "",
+    "lore": None,
+    "city": "",
+    "country": None,
+    "friends": [],
+}
+
 
 def _build(
     *,
@@ -54,13 +82,15 @@ def _build(
     mood: EmotionVector | None = None,
     history: Sequence[Mapping[str, str]] | None = None,
     user_message: str = _USER_MESSAGE,
+    character: Mapping[str, object] | object | None = _CHARACTER,
 ) -> list[dict[str, str]]:
-    """Call the T026 builder with keyword args (pure, deterministic)."""
+    """Call the builder with keyword args (pure, deterministic)."""
     return build_reply_messages(
         history=list(history if history is not None else _HISTORY),
         user_message=user_message,
         persona=persona,
         mood=mood if mood is not None else _MOOD,
+        character=character,
     )
 
 
@@ -88,8 +118,23 @@ def _mood_message(messages: Sequence[Mapping[str, str]]) -> Mapping[str, str]:
     return matches[0]
 
 
-def test_build_reply_messages_has_three_separate_blocks() -> None:
-    """Assembled prompt has distinct persona, mood, and history layers."""
+def _meta_message(messages: Sequence[Mapping[str, str]]) -> Mapping[str, str]:
+    """Character meta block: system message with the persona meta header."""
+    matches = [
+        m
+        for m in _system_messages(messages)
+        if m["content"].startswith("Персонаж:")
+        and "Инструкция:" in m["content"]
+        and "Имя:" in m["content"]
+    ]
+    assert len(matches) == 1, "character meta must be exactly one system message"
+    return matches[0]
+
+
+def test_build_reply_messages_has_separate_persona_meta_mood_and_history_blocks() -> (
+    None
+):
+    """Assembled prompt has distinct persona, meta, mood, and history layers."""
     messages = _build()
 
     assert isinstance(messages, list)
@@ -97,11 +142,16 @@ def test_build_reply_messages_has_three_separate_blocks() -> None:
     assert all("role" in m and "content" in m for m in messages)
 
     persona_msg = _persona_message(messages)
+    meta_msg = _meta_message(messages)
     mood_msg = _mood_message(messages)
+    assert persona_msg is not meta_msg
     assert persona_msg is not mood_msg
-    assert persona_msg["content"] != mood_msg["content"]
+    assert meta_msg is not mood_msg
     assert "UNIQUE_PERSONA_MARKER_7f3a" in persona_msg["content"]
+    assert "UNIQUE_PERSONA_MARKER_7f3a" not in meta_msg["content"]
     assert "UNIQUE_PERSONA_MARKER_7f3a" not in mood_msg["content"]
+    assert meta_msg["content"].startswith("Персонаж:")
+    assert "Имя: Мира" in meta_msg["content"]
 
     # History turns + current user message are non-system conversation blocks.
     non_system = [m for m in messages if m["role"] != "system"]
@@ -229,7 +279,7 @@ def _style_message(messages: Sequence[Mapping[str, str]]) -> Mapping[str, str]:
     return matches[0]
 
 
-def test_prompt_block_order_persona_mood_memory_stories_news_history_user() -> None:
+def test_prompt_block_order_meta_mood_memory_style_stories_news_history_user() -> None:
     """Prompt blocks follow the required order before recent history and user turn."""
     history = [
         {"role": "user", "content": "Старое сообщение 1"},
@@ -242,6 +292,7 @@ def test_prompt_block_order_persona_mood_memory_stories_news_history_user() -> N
         user_message="Текущее сообщение",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
         memory_facts=[
             {
                 "subject_type": "user",
@@ -256,18 +307,30 @@ def test_prompt_block_order_persona_mood_memory_stories_news_history_user() -> N
     )
 
     persona_msg = _persona_message(messages)
+    meta_msg = _meta_message(messages)
     mood_msg = _mood_message(messages)
     memory_msg = _memory_message(messages)
+    style_msg = _style_message(messages)
     stories_msg = _stories_message(messages)
     news_msg = _news_message(messages)
 
     persona_idx = messages.index(dict(persona_msg))
+    meta_idx = messages.index(dict(meta_msg))
     mood_idx = messages.index(dict(mood_msg))
     memory_idx = messages.index(dict(memory_msg))
+    style_idx = messages.index(dict(style_msg))
     stories_idx = messages.index(dict(stories_msg))
     news_idx = messages.index(dict(news_msg))
 
-    assert persona_idx < mood_idx < memory_idx < stories_idx < news_idx
+    assert (
+        persona_idx
+        < meta_idx
+        < mood_idx
+        < memory_idx
+        < style_idx
+        < stories_idx
+        < news_idx
+    )
 
     non_system = [m for m in messages if m["role"] != "system"]
     assert non_system == [
@@ -287,6 +350,7 @@ def test_memory_block_includes_relevant_facts_and_summary() -> None:
         user_message="Напомни, что я люблю?",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
         memory_facts=[
             {
                 "subject_type": "user",
@@ -313,6 +377,7 @@ def test_stories_and_news_slots_are_present_and_explicitly_empty() -> None:
         user_message="Привет",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
         memory_facts=None,
         memory_summary=None,
         stories=None,
@@ -340,6 +405,7 @@ def test_full_raw_history_not_injected_when_exceeding_default_window() -> None:
         user_message="текущее",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
     )
 
     non_system = [m for m in messages if m["role"] != "system"]
@@ -371,6 +437,7 @@ def test_stories_slot_renders_real_timeline_entries_with_fiction_marker() -> Non
         user_message="Что нового?",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
         stories=[
             {
                 "happened_at": "2026-05-10 14:30",
@@ -415,6 +482,7 @@ def test_stories_slot_empty_placeholder_when_no_stories() -> None:
             user_message="Привет",
             persona=_PERSONA,
             mood=_MOOD,
+            character=_CHARACTER,
             stories=empty_value,
             news=None,
         )
@@ -429,6 +497,7 @@ def test_news_slot_stays_separate_when_stories_present() -> None:
         user_message="Привет",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
         stories=[
             {
                 "happened_at": "2026-05-10 09:00",
@@ -456,7 +525,7 @@ def test_news_slot_stays_separate_when_stories_present() -> None:
 
 
 def test_block_order_preserved_with_real_stories_and_news() -> None:
-    """Order stays persona, mood, memory, stories, news, recent history, user."""
+    """Order stays persona, meta, mood, memory, style, stories, news, history, user."""
     history = [
         {"role": "user", "content": "старое сообщение"},
         {"role": "character", "content": "старый ответ"},
@@ -466,6 +535,7 @@ def test_block_order_preserved_with_real_stories_and_news() -> None:
         user_message="текущее сообщение",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
         memory_facts=["любит чай"],
         memory_summary="Пили чай.",
         stories=[
@@ -481,18 +551,30 @@ def test_block_order_preserved_with_real_stories_and_news() -> None:
     )
 
     persona_msg = _persona_message(messages)
+    meta_msg = _meta_message(messages)
     mood_msg = _mood_message(messages)
     memory_msg = _memory_message(messages)
+    style_msg = _style_message(messages)
     stories_msg = _stories_message(messages)
     news_msg = _news_message(messages)
 
     persona_idx = messages.index(dict(persona_msg))
+    meta_idx = messages.index(dict(meta_msg))
     mood_idx = messages.index(dict(mood_msg))
     memory_idx = messages.index(dict(memory_msg))
+    style_idx = messages.index(dict(style_msg))
     stories_idx = messages.index(dict(stories_msg))
     news_idx = messages.index(dict(news_msg))
 
-    assert persona_idx < mood_idx < memory_idx < stories_idx < news_idx
+    assert (
+        persona_idx
+        < meta_idx
+        < mood_idx
+        < memory_idx
+        < style_idx
+        < stories_idx
+        < news_idx
+    )
 
     stories_content = stories_msg["content"]
     assert "[вымысел]" in stories_content
@@ -519,6 +601,7 @@ def test_stories_instruction_metadata_renders_instruction_and_items() -> None:
         user_message="Как прошёл день?",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
         stories={
             "instruction": (
                 "Можно ненавязчиво упомянуть недавнее событие, если это уместно."
@@ -563,6 +646,7 @@ def test_real_news_block_rendered_in_news_slot_with_rss_format() -> None:
         user_message="Что нового в городе?",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
         stories=None,
         news=[
             {
@@ -599,6 +683,7 @@ def test_empty_news_slot_preserved_when_no_news() -> None:
             user_message="Привет",
             persona=_PERSONA,
             mood=_MOOD,
+            character=_CHARACTER,
             stories=None,
             news=empty_value,
         )
@@ -617,6 +702,7 @@ def test_stories_and_real_news_remain_separate_blocks_without_mixing() -> None:
         user_message="Что обсудим?",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
         stories=[
             {
                 "happened_at": "2026-05-10 14:30",
@@ -674,6 +760,7 @@ def test_real_news_block_keeps_prompt_order_after_stories_slot() -> None:
         user_message="текущее сообщение",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
         memory_facts=["любит чай"],
         memory_summary="Пили чай.",
         stories=[
@@ -697,12 +784,22 @@ def test_real_news_block_keeps_prompt_order_after_stories_slot() -> None:
     )
 
     persona_idx = messages.index(dict(_persona_message(messages)))
+    meta_idx = messages.index(dict(_meta_message(messages)))
     mood_idx = messages.index(dict(_mood_message(messages)))
     memory_idx = messages.index(dict(_memory_message(messages)))
+    style_idx = messages.index(dict(_style_message(messages)))
     stories_idx = messages.index(dict(_stories_message(messages)))
     news_idx = messages.index(dict(_real_news_message(messages)))
 
-    assert persona_idx < mood_idx < memory_idx < stories_idx < news_idx
+    assert (
+        persona_idx
+        < meta_idx
+        < mood_idx
+        < memory_idx
+        < style_idx
+        < stories_idx
+        < news_idx
+    )
 
     non_system = [m for m in messages if m["role"] != "system"]
     assert non_system == [
@@ -720,6 +817,7 @@ def test_style_block_present_and_stable_with_defaults() -> None:
         user_message="Привет",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
         memory_facts=None,
         memory_summary=None,
         stories=None,
@@ -745,6 +843,7 @@ def test_style_block_present_and_stable_with_defaults() -> None:
         user_message="Привет",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
         memory_facts=None,
         memory_summary=None,
         stories=None,
@@ -770,6 +869,7 @@ def test_style_block_reflects_updated_values_and_keeps_structure() -> None:
         user_message="Расскажи что-нибудь",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
         memory_facts=["любит чай"],
         memory_summary="Обсуждали чай.",
         stories=None,
@@ -795,6 +895,7 @@ def test_style_block_reflects_updated_values_and_keeps_structure() -> None:
             user_message="Расскажи что-нибудь",
             persona=_PERSONA,
             mood=_MOOD,
+            character=_CHARACTER,
             style=None,
         )
     )["content"]
@@ -813,7 +914,8 @@ def test_style_block_reflects_updated_values_and_keeps_structure() -> None:
 
 
 def test_prompt_block_order_includes_style_before_stories_news_history() -> None:
-    """Full block order includes style before stories/news and before history/user."""
+    """Full block order includes meta and style before stories/news
+    and before history/user."""
     history = [
         {"role": "user", "content": "Старое сообщение"},
         {"role": "character", "content": "Старый ответ"},
@@ -823,6 +925,7 @@ def test_prompt_block_order_includes_style_before_stories_news_history() -> None
         user_message="Текущее сообщение",
         persona=_PERSONA,
         mood=_MOOD,
+        character=_CHARACTER,
         memory_facts=["любит чай"],
         memory_summary="Пили чай.",
         stories=[
@@ -855,13 +958,22 @@ def test_prompt_block_order_includes_style_before_stories_news_history() -> None
     )
 
     persona_idx = messages.index(dict(_persona_message(messages)))
+    meta_idx = messages.index(dict(_meta_message(messages)))
     mood_idx = messages.index(dict(_mood_message(messages)))
     memory_idx = messages.index(dict(_memory_message(messages)))
     style_idx = messages.index(dict(_style_message(messages)))
     stories_idx = messages.index(dict(_stories_message(messages)))
     news_idx = messages.index(dict(_real_news_message(messages)))
 
-    assert persona_idx < mood_idx < memory_idx < style_idx < stories_idx < news_idx
+    assert (
+        persona_idx
+        < meta_idx
+        < mood_idx
+        < memory_idx
+        < style_idx
+        < stories_idx
+        < news_idx
+    )
 
     non_system = [m for m in messages if m["role"] != "system"]
     assert non_system == [
@@ -875,3 +987,124 @@ def test_prompt_block_order_includes_style_before_stories_news_history() -> None
     style_content = _style_message(messages)["content"]
     assert "- инициатива: 55/100 (коридор 20..90)" in style_content
     assert "- юмор: 60/100 (коридор 10..90)" in style_content
+
+
+def test_format_character_meta_block_renders_full_profile() -> None:
+    """Meta block renders name/bio/lore/city/country/friends per contract."""
+    block = format_character_meta_block(
+        {
+            "name": "Мира",
+            "backstory": "Живёт у моря и любит наблюдать за людьми.",
+            "lore": "Ведёт дневник наблюдений.",
+            "city": "Калининград",
+            "country": "Россия",
+            "friends": [
+                {"name": "Алексей", "relationship": "друг", "notes": "любит кофе"},
+                {"name": "Лена", "relationship": "соседка", "notes": ""},
+            ],
+        }
+    )
+
+    assert block.startswith("Персонаж:")
+    assert "- Имя: Мира" in block
+    assert "- Биография: Живёт у моря и любит наблюдать за людьми." in block
+    assert "- Город: Калининград" in block
+    assert "- Страна: Россия" in block
+    assert "- Общий лор: Ведёт дневник наблюдений." in block
+    assert "- Друзья и отношения:" in block
+    assert "- Алексей: друг — любит кофе" in block
+    # Empty notes render as (нет заметок) per contract.
+    assert "- Лена: соседка — (нет заметок)" in block
+    assert "Инструкция:" in block
+    assert "отвечай от лица этого персонажа" in block
+    assert "не выдумывай противоречащих деталей" in block
+
+
+def test_format_character_meta_block_renders_empty_values() -> None:
+    """Empty/missing character fields are rendered explicitly."""
+    block = format_character_meta_block(_NAME_ONLY_CHARACTER)
+
+    assert "- Имя: Одинокий персонаж" in block
+    assert "- Биография: (не задано)" in block
+    assert "- Город: (не задано)" in block
+    assert "- Страна: (не задано)" in block
+    assert "- Общий лор: (не задано)" in block
+    assert "- Друзья и отношения:" in block
+    assert "- (нет)" in block
+    # No leaked "None" / empty placeholders.
+    assert "None" not in block
+
+
+def test_name_only_character_prompt_contains_name_and_explicit_empty_markers() -> None:
+    """Name-only character: prompt meta contains name and (не задано) markers."""
+    messages = build_reply_messages(
+        history=[],
+        user_message="Как тебя зовут?",
+        persona=_PERSONA,
+        mood=_MOOD,
+        character=_NAME_ONLY_CHARACTER,
+    )
+
+    meta_content = _meta_message(messages)["content"]
+    assert "- Имя: Одинокий персонаж" in meta_content
+    assert "- Биография: (не задано)" in meta_content
+    assert "- Город: (не задано)" in meta_content
+    assert "- Страна: (не задано)" in meta_content
+    assert "- Общий лор: (не задано)" in meta_content
+    assert "- (нет)" in meta_content
+
+
+def test_meta_block_is_always_present_in_prompt() -> None:
+    """Meta block is present even when character has minimal data."""
+    messages = build_reply_messages(
+        history=[],
+        user_message="Привет",
+        persona=_PERSONA,
+        mood=_MOOD,
+        character={"name": "Тест"},
+    )
+
+    meta_msg = _meta_message(messages)
+    assert meta_msg["role"] == "system"
+    assert "Имя: Тест" in meta_msg["content"]
+
+
+def test_persona_fallback_uses_seed_when_system_prompt_empty() -> None:
+    """Empty/whitespace persona falls back to seed character_system prompt."""
+    from app.llm.prompts import load_character_system_prompt
+
+    seed = load_character_system_prompt()
+    assert seed  # sanity: seed file exists
+
+    for empty_persona in ("", "   ", "\n\t"):
+        messages = build_reply_messages(
+            history=[],
+            user_message="Привет",
+            persona=empty_persona,
+            mood=_MOOD,
+            character=_CHARACTER,
+        )
+        persona_msg = messages[0]
+        assert persona_msg["role"] == "system"
+        assert persona_msg["content"] == seed
+        # Meta block remains second.
+        meta_msg = _meta_message(messages)
+        assert messages.index(dict(meta_msg)) == 1
+
+
+def test_persona_fallback_not_used_when_system_prompt_present() -> None:
+    """Non-empty persona is used as-is (no seed fallback)."""
+    from app.llm.prompts import load_character_system_prompt
+
+    seed = load_character_system_prompt()
+    messages = build_reply_messages(
+        history=[],
+        user_message="Привет",
+        persona=_PERSONA,
+        mood=_MOOD,
+        character=_CHARACTER,
+    )
+
+    persona_msg = _persona_message(messages)
+    assert persona_msg["content"] == _PERSONA
+    assert persona_msg["content"] != seed
