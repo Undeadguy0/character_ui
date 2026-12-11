@@ -373,7 +373,8 @@ async def test_meaningful_gap_generates_story_available_in_api_and_prompt_contex
         assert generate_response.status_code == 200
         generate_payload_resp = generate_response.json()
         assert generate_payload_resp["created"] == 0
-        assert generate_payload_resp["skipped_reason"] == "no_previous_interaction"
+        # Same gap already produced a story, so the API retry is idempotent.
+        assert generate_payload_resp["skipped_reason"] == "already_processed"
         assert generate_payload_resp["items"] == []
 
     # Still exactly one row after API retry.

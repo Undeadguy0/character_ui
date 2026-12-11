@@ -60,6 +60,7 @@ def test_request_body_has_model_state_and_six_questions() -> None:
 
     assert body["model"] == DEFAULT_MODEL
     assert isinstance(body["state"], str) and "Привет" in body["state"]
+    assert "<message>" in body["state"]
 
     questions = body["questions"]
     assert set(questions) == {
@@ -76,17 +77,34 @@ def test_request_body_has_model_state_and_six_questions() -> None:
         assert question["instructions"]
 
 
-def test_state_includes_context_and_mood() -> None:
-    """State folds in the context lines and the current mood snapshot."""
+def test_state_isolates_message_from_context_and_mood() -> None:
+    """State separates the scored message from background context and mood."""
     body = build_request_body(
         make_input(text="Текст", context=("первая строка", "вторая строка"))
     )
     state = body["state"]
 
+    assert "<message>" in state and "Текст" in state
+    assert "<background>\n" in state
     assert "первая строка" in state
     assert "вторая строка" in state
+    assert "Score ONLY the content inside <message>" in state
     assert "current_mood" in state
     assert "joy=0.500" in state
+
+
+def test_state_without_context_has_no_background_block() -> None:
+    """No history means no background block, just the isolated message."""
+    state = build_request_body(make_input(text="Текст"))["state"]
+    assert "<background>\n" not in state
+
+
+def test_message_precedes_background_in_state() -> None:
+    """The scored message comes before background so recency favors it."""
+    state = build_request_body(make_input(text="Текст", context=("старая строка",)))[
+        "state"
+    ]
+    assert state.index("<message>") < state.index("<background>")
 
 
 def test_score_maps_to_signed_delta() -> None:

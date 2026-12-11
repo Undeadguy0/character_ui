@@ -63,11 +63,22 @@ _CONFIDENCE_HIGH: Final[float] = 1.0
 
 
 def _build_state(input: EvaluationInput) -> str:
-    """Compose a deterministic ``state`` string from the evaluation input."""
-    parts = [f"source: {input.source}", f"text: {input.text}"]
-    if input.context:
-        parts.append("context:")
-        parts.extend(str(item) for item in input.context)
+    """Compose a deterministic ``state`` string from the evaluation input.
+
+    The message under evaluation is isolated inside ``<message>`` and any
+    surrounding history inside ``<background>``. The instruction tells the
+    model to score only the message: without this separation a long emotional
+    history bleeds into the current turn (e.g. an earlier "I'm scared" makes a
+    happy message look fearful).
+    """
+    lines = [
+        "Score ONLY the content inside <message>. The <background> block is "
+        "context and must not be scored.",
+        f"<message>\n{input.text}\n</message>",
+    ]
+    background = [str(item) for item in input.context if str(item).strip()]
+    if background:
+        lines.append("<background>\n" + "\n".join(background) + "\n</background>")
     if input.mood_snapshot:
         mood = ", ".join(
             f"{axis.value}={float(value):.3f}"
@@ -76,8 +87,9 @@ def _build_state(input: EvaluationInput) -> str:
             )
         )
         if mood:
-            parts.append(f"current_mood: {mood}")
-    return "\n".join(parts)
+            lines.append(f"current_mood: {mood}")
+    lines.append(f"source: {input.source}")
+    return "\n".join(lines)
 
 
 def build_request_body(

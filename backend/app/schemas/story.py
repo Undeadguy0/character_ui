@@ -67,6 +67,13 @@ class StoryGenerateRequest(BaseModel):
             "Production clients normally omit it."
         ),
     )
+    conversation_id: str | None = Field(
+        default=None,
+        description=(
+            "Optional conversation to anchor the gap from. When omitted, the "
+            "anchor is the character's latest user message across all chats."
+        ),
+    )
 
 
 class StoryGenerateResponse(BaseModel):

@@ -237,6 +237,7 @@ async def test_post_stories_generate_is_idempotent_no_previous_interaction(
     for payload in (first_payload, second_payload):
         assert set(payload.keys()) == {"created", "skipped_reason", "items"}
         assert payload["created"] == 0
+        # No persisted user messages at all => no anchor to measure a gap from.
         assert payload["skipped_reason"] == "no_previous_interaction"
         assert payload["items"] == []
         assert isinstance(payload["created"], int)
@@ -300,7 +301,9 @@ async def test_post_stories_generate_is_idempotent_when_gap_already_processed(
     for payload in (first_payload, second_payload):
         assert set(payload.keys()) == {"created", "skipped_reason", "items"}
         assert payload["created"] == 0
-        assert payload["skipped_reason"] == "no_previous_interaction"
+        # The gap is anchored from the character's latest user message, so the
+        # already-seeded story makes this a processed (idempotent) no-op.
+        assert payload["skipped_reason"] == "already_processed"
         assert payload["items"] == []
 
     # Timeline remains the single pre-seeded story (no duplicates / no news mixing).

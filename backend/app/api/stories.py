@@ -95,6 +95,7 @@ async def generate_stories(
     try:
         result = await story_service.generate_for_gap(
             character_id=character.id,
+            conversation_id=payload.conversation_id,
             now=payload.now,
         )
     except Exception:

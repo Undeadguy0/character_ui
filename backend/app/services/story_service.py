@@ -22,6 +22,7 @@ from app.llm.prompts import (
     build_story_generation_messages,
 )
 from app.models.character import CharacterProfile
+from app.models.conversation import Conversation
 from app.models.emotion_log import EmotionSourceType
 from app.models.memory import MemoryFact, MemorySubjectType
 from app.models.message import Message, MessageRole
@@ -340,24 +341,33 @@ class StoryService:
     async def get_gap_anchor(
         self,
         *,
+        character_id: str | None = None,
         conversation_id: str | None = None,
         exclude_message_id: str | None = None,
     ) -> datetime | None:
-        """Return the latest previous user-message timestamp for a conversation.
+        """Return the latest previous user-message timestamp for a scope.
 
         The anchor is the ``created_at`` of the most recent persisted user message
-        in ``conversation_id``. When ``exclude_message_id`` is provided, that
-        message is ignored so callers can anchor from the message *before* the
-        currently triggering user message.
+        in ``conversation_id``, or — when only ``character_id`` is given — across
+        all of that character's conversations. When ``exclude_message_id`` is
+        provided, that message is ignored so callers can anchor from the message
+        *before* the currently triggering user message.
 
         Returns ``None`` when there is no previous user interaction.
         """
-        if conversation_id is None:
+        conditions = [Message.role == MessageRole.USER]
+        if conversation_id is not None:
+            conditions.append(Message.conversation_id == conversation_id)
+        elif character_id is not None:
+            conditions.append(
+                Message.conversation_id.in_(
+                    select(Conversation.id).where(
+                        Conversation.character_id == character_id
+                    )
+                )
+            )
+        else:
             return None
-        conditions = [
-            Message.conversation_id == conversation_id,
-            Message.role == MessageRole.USER,
-        ]
         if exclude_message_id is not None:
             conditions.append(Message.id != exclude_message_id)
 
@@ -565,6 +575,7 @@ class StoryService:
         """Internal gap-generation flow. Callers wrap this for fail-safe."""
         moment = _ensure_utc(now or datetime.now(UTC))
         anchor = await self.get_gap_anchor(
+            character_id=character_id,
             conversation_id=conversation_id,
             exclude_message_id=exclude_message_id,
         )

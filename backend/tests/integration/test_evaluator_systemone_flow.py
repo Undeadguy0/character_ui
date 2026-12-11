@@ -280,3 +280,51 @@ async def test_retry_does_not_apply_evaluation_twice(
         async with session_factory() as session:
             second_count = await _journal_count(session, character_id=character_id)
         assert second_count == first_count
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_previous_scary_context_does_not_turn_happy_message_fearful(
+    session_factory: async_sessionmaker[AsyncSession],
+    fake_llm: FakeLLMClient,
+    test_settings: Settings,
+) -> None:
+    """History is background, not the scored turn (regression for context bleed).
+
+    A happy message sent after a scary exchange must raise joy rather than fear.
+    The stub returns a payload keyed off what the request actually claims to
+    assess: if the state leaks the background into the scored slot, the model
+    call is malformed and this test fails.
+    """
+    captured: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        state = json.loads(request.content)["state"]
+        captured["state"] = state
+        message_block = state.split("<message>", 1)[1].split("</message>", 1)[0]
+        assert "страшно" not in message_block, "context leaked into <message>"
+        return httpx.Response(200, json=_answers(joy=4, fear=0, sadness=0))
+
+    respx.post(SYSTEMONE_URL).mock(side_effect=handler)
+
+    async with _make_client(session_factory, fake_llm, test_settings) as client:
+        character_id, conversation_id = await _bootstrap(client)
+
+        await _send_and_stream(client, conversation_id, "Мне очень страшно и тревожно.")
+        async with session_factory() as session:
+            before = await session.get(MoodState, character_id)
+            assert before is not None
+            joy_before = float(before.joy)
+            fear_before = float(before.fear)
+
+        await _send_and_stream(
+            client, conversation_id, "Я так счастлив, это лучший день!"
+        )
+
+        async with session_factory() as session:
+            after = await session.get(MoodState, character_id)
+            assert after is not None
+            assert float(after.joy) > joy_before
+            assert float(after.fear) < fear_before
+
+    assert "<background>" in captured.get("state", "")
