@@ -89,6 +89,7 @@ class ChatService:
         memory_service: MemoryService | None = None,
         story_service: Any | None = None,
         news_service: Any | None = None,
+        style_service: Any | None = None,
     ) -> None:
         self._session = session
         self._llm_client = llm_client
@@ -99,6 +100,7 @@ class ChatService:
         )
         self._story_service = story_service
         self._news_service = news_service
+        self._style_service = style_service
         # Set during reply streaming when the safe evaluator reports failure (US4).
         self.assessment_unavailable: bool = False
         self.assessment_unavailable_reason: EvaluatorFailureReason | None = None
@@ -474,6 +476,75 @@ class ChatService:
         except Exception:
             logger.exception("Failed to refresh user message after news rollback")
 
+    def _get_style_service(self) -> Any | None:
+        """Return injected StyleService or lazily construct one from the session.
+
+        Construction is local to keep style integration optional and to avoid
+        import-time coupling in callers that do not use style adaptation.
+        """
+        if self._style_service is not None:
+            return self._style_service
+
+        try:
+            from app.services.style_service import StyleService
+
+            return StyleService(session=self._session)
+        except Exception:
+            logger.exception(
+                "Failed to construct StyleService; continuing without style profile"
+            )
+            return None
+
+    async def _load_style_context_safe(
+        self,
+        *,
+        user_message: MessageModel,
+    ) -> object | None:
+        """Load style profile for prompt context; never raise into the chat path.
+
+        Style profile load/create failures must not block message persistence or
+        reply generation (feature 005 / T022). On any failure this returns None
+        so the prompt builder uses default style values.
+        """
+        style_service = self._get_style_service()
+        if style_service is None:
+            return None
+
+        try:
+            profile: object | None = await style_service.get_or_create_profile(
+                DEFAULT_CHARACTER_ID
+            )
+            return profile
+        except Exception:
+            logger.exception(
+                "Style context load failed; continuing with default style "
+                "(conversation_id=%s, user_message_id=%s)",
+                user_message.conversation_id,
+                user_message.id,
+            )
+            await self._rollback_after_style_step_failure(user_message)
+            return None
+
+    async def _rollback_after_style_step_failure(
+        self,
+        user_message: MessageModel,
+    ) -> None:
+        """Rollback a dirty session after style-read failure and keep ORM usable.
+
+        A failed DB read/create can leave the shared async session in an aborted
+        transaction state. Rollback keeps the failure non-fatal; refreshing the
+        user message prevents stale/expired-object issues on later access.
+        """
+        try:
+            await self._session.rollback()
+        except Exception:
+            logger.exception("Style step rollback failed")
+            return
+        try:
+            await self._session.refresh(user_message)
+        except Exception:
+            logger.exception("Failed to refresh user message after style rollback")
+
     async def _prepare_reply_prompt(
         self,
         user_message: MessageModel,
@@ -488,6 +559,9 @@ class ChatService:
         # Feature 005: fail-safe cached-news load before prompt assembly.
         # RSS/news read failures must never block reply generation.
         news_context = await self._load_news_context_safe(user_message=user_message)
+        # Feature 005: fail-safe style profile load before prompt assembly.
+        # Style load/create failures must never block reply generation.
+        style_context = await self._load_style_context_safe(user_message=user_message)
 
         mood_service = self._mood_service
         safe_evaluator = self._safe_evaluator
@@ -511,6 +585,7 @@ class ChatService:
                     memory_summary=memory_context.summary_text,
                     stories=story_context,
                     news=news_context,
+                    style=style_context,
                 )
             )
 
@@ -566,6 +641,7 @@ class ChatService:
             memory_summary=memory_context.summary_text,
             stories=story_context,
             news=news_context,
+            style=style_context,
         )
 
     async def _load_persona_and_memory(

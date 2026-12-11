@@ -71,16 +71,16 @@
 
 ### Tests for User Story 2
 
-- [ ] T017 [P] [US2] Add unit tests for style rules in `backend/tests/unit/test_style_service.py` (corridor clamp `min <= current <= max`, no B_i mutation, bounded s_i/h_i overlay adjustments only, explicit-request mapping for Russian phrases, no-op when at corridor limit)
-- [ ] T018 [P] [US2] Add integration tests for feedback/explicit-request APIs in `backend/tests/integration/test_style_api.py` per `specs/005-rss-news-style-adaptation/contracts/style-api.md` (accept up/down, 404 unknown/non-character message, 422 invalid value, auditable applied_changes/history)
-- [ ] T019 [P] [US2] Add integration test for prompt/style application in `backend/tests/integration/test_chat_news_style_prompt.py` (active style profile is injected into prompt context; chat still replies)
+- [X] T017 [P] [US2] Add unit tests for style rules in `backend/tests/unit/test_style_service.py` (corridor clamp `min <= current <= max`, no B_i mutation, bounded s_i/h_i overlay adjustments only, explicit-request mapping for Russian phrases, no-op when at corridor limit)
+- [X] T018 [P] [US2] Add integration tests for feedback/explicit-request APIs in `backend/tests/integration/test_style_api.py` per `specs/005-rss-news-style-adaptation/contracts/style-api.md` (accept up/down, 404 unknown/non-character message, 422 invalid value, auditable applied_changes/history)
+- [X] T019 [P] [US2] Add integration test for prompt/style application in `backend/tests/integration/test_chat_news_style_prompt.py` (active style profile is injected into prompt context; chat still replies)
 
 ### Implementation for User Story 2
 
-- [ ] T020 [US2] Implement `StyleService` in `backend/app/services/style_service.py`: default profile bootstrap, corridor-clamped feedback/explicit-request updates, Russian explicit-request rule mapping (initiative/verbosity/formality/humor/topic_focus), auditable `StyleChangeEvent` writes (what/why/old/new/trigger/message_id), and B_i immutable + bounded s_i/h_i overlay handling
-- [ ] T021 [US2] Implement style API router in `backend/app/api/style.py` for `GET /api/style`, `POST /api/style/feedback`, and `POST /api/style/requests` per `specs/005-rss-news-style-adaptation/contracts/style-api.md`
-- [ ] T022 [US2] Integrate style prompt context in `backend/app/services/chat_service.py`: load style profile best-effort (default when missing) and pass `style=` to `build_reply_messages(...)` without blocking/failing chat
-- [ ] T023 [US2] Add prompt-builder style block cases in `backend/tests/unit/test_prompt_builder.py` (style block present/stable with defaults and updated values; block order preserved)
+- [X] T020 [US2] Implement `StyleService` in `backend/app/services/style_service.py`: default profile bootstrap, corridor-clamped feedback/explicit-request updates, Russian explicit-request rule mapping (initiative/verbosity/formality/humor/topic_focus), auditable `StyleChangeEvent` writes (what/why/old/new/trigger/message_id), and B_i immutable + bounded s_i/h_i overlay handling
+- [X] T021 [US2] Implement style API router in `backend/app/api/style.py` for `GET /api/style`, `POST /api/style/feedback`, and `POST /api/style/requests` per `specs/005-rss-news-style-adaptation/contracts/style-api.md`
+- [X] T022 [US2] Integrate style prompt context in `backend/app/services/chat_service.py`: load style profile best-effort (default when missing) and pass `style=` to `build_reply_messages(...)` without blocking/failing chat
+- [X] T023 [US2] Add prompt-builder style block cases in `backend/tests/unit/test_prompt_builder.py` (style block present/stable with defaults and updated values; block order preserved)
 
 **Checkpoint**: User Stories 1 and 2 both work independently.
 

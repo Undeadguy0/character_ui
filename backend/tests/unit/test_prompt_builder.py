@@ -218,6 +218,17 @@ def _real_news_message(messages: Sequence[Mapping[str, str]]) -> Mapping[str, st
     return matches[0]
 
 
+def _style_message(messages: Sequence[Mapping[str, str]]) -> Mapping[str, str]:
+    """Style adaptation block: system message with the style heading."""
+    matches = [
+        m
+        for m in _system_messages(messages)
+        if "Стиль общения (адаптация):" in m["content"]
+    ]
+    assert len(matches) == 1, "style must be exactly one system message"
+    return matches[0]
+
+
 def test_prompt_block_order_persona_mood_memory_stories_news_history_user() -> None:
     """Prompt blocks follow the required order before recent history and user turn."""
     history = [
@@ -700,3 +711,167 @@ def test_real_news_block_keeps_prompt_order_after_stories_slot() -> None:
         {"role": "user", "content": "текущее сообщение"},
     ]
     assert messages[news_idx + 1 :] == non_system
+
+
+def test_style_block_present_and_stable_with_defaults() -> None:
+    """Style block is always present and uses stable defaults when style is missing."""
+    messages = build_reply_messages(
+        history=[],
+        user_message="Привет",
+        persona=_PERSONA,
+        mood=_MOOD,
+        memory_facts=None,
+        memory_summary=None,
+        stories=None,
+        news=None,
+        style=None,
+    )
+
+    style_content = _style_message(messages)["content"]
+    assert style_content.startswith("Стиль общения (адаптация):")
+    assert "- инициатива: 50/100 (коридор 20..90)" in style_content
+    assert "- длина ответов: 50/100 (коридор 20..90)" in style_content
+    assert "- формальность: 30/100 (коридор 10..80)" in style_content
+    assert "- юмор: 50/100 (коридор 10..90)" in style_content
+    assert "- важность тем: 50/100 (коридор 20..90)" in style_content
+    assert (
+        "Инструкция: соблюдай эти параметры в ответе, "
+        "но не ломай базовую личность персонажа."
+    ) in style_content
+
+    # Same result when style argument is omitted entirely (default None).
+    omitted_style_messages = build_reply_messages(
+        history=[],
+        user_message="Привет",
+        persona=_PERSONA,
+        mood=_MOOD,
+        memory_facts=None,
+        memory_summary=None,
+        stories=None,
+        news=None,
+    )
+    assert _style_message(omitted_style_messages)["content"] == style_content
+
+
+def test_style_block_reflects_updated_values_and_keeps_structure() -> None:
+    """Style block reflects updated profile values while keeping stable structure."""
+    updated_style = {
+        "parameters": {
+            "initiative": {"value": 55, "min": 20, "max": 90},
+            "verbosity": {"value": 45, "min": 20, "max": 90},
+            "formality": {"value": 35, "min": 10, "max": 80},
+            "humor": {"value": 60, "min": 10, "max": 90},
+            "topic_focus": {"value": 50, "min": 20, "max": 90},
+        }
+    }
+
+    messages = build_reply_messages(
+        history=[],
+        user_message="Расскажи что-нибудь",
+        persona=_PERSONA,
+        mood=_MOOD,
+        memory_facts=["любит чай"],
+        memory_summary="Обсуждали чай.",
+        stories=None,
+        news=None,
+        style=updated_style,
+    )
+
+    style_content = _style_message(messages)["content"]
+    assert style_content.startswith("Стиль общения (адаптация):")
+    assert "- инициатива: 55/100 (коридор 20..90)" in style_content
+    assert "- длина ответов: 45/100 (коридор 20..90)" in style_content
+    assert "- формальность: 35/100 (коридор 10..80)" in style_content
+    assert "- юмор: 60/100 (коридор 10..90)" in style_content
+    assert "- важность тем: 50/100 (коридор 20..90)" in style_content
+    assert (
+        "Инструкция: соблюдай эти параметры в ответе, "
+        "но не ломай базовую личность персонажа."
+    ) in style_content
+
+    default_content = _style_message(
+        build_reply_messages(
+            history=[],
+            user_message="Расскажи что-нибудь",
+            persona=_PERSONA,
+            mood=_MOOD,
+            style=None,
+        )
+    )["content"]
+    assert style_content != default_content
+    # Structure stays stable (same heading/labels/instruction, different values).
+    for label in (
+        "инициатива",
+        "длина ответов",
+        "формальность",
+        "юмор",
+        "важность тем",
+    ):
+        assert label in style_content
+        assert label in default_content
+    assert "Инструкция:" in style_content
+
+
+def test_prompt_block_order_includes_style_before_stories_news_history() -> None:
+    """Full block order includes style before stories/news and before history/user."""
+    history = [
+        {"role": "user", "content": "Старое сообщение"},
+        {"role": "character", "content": "Старый ответ"},
+    ]
+    messages = build_reply_messages(
+        history=history,
+        user_message="Текущее сообщение",
+        persona=_PERSONA,
+        mood=_MOOD,
+        memory_facts=["любит чай"],
+        memory_summary="Пили чай.",
+        stories=[
+            {
+                "happened_at": "2026-05-10 12:00",
+                "title": "Случай в кафе",
+                "content": "Уронила ложку и рассмеялась.",
+                "is_fiction": True,
+            }
+        ],
+        news=[
+            {
+                "source_name": "Калининград.Ru",
+                "published_at": "2026-05-10 09:00",
+                "title": "Открылся новый парк",
+                "summary": "В центре города открыли парк после реконструкции",
+                "original_url": "https://example.com/news/park",
+            }
+        ],
+        style={
+            "parameters": {
+                "initiative": {"value": 55, "min": 20, "max": 90},
+                "verbosity": {"value": 45, "min": 20, "max": 90},
+                "formality": {"value": 35, "min": 10, "max": 80},
+                "humor": {"value": 60, "min": 10, "max": 90},
+                "topic_focus": {"value": 50, "min": 20, "max": 90},
+            }
+        },
+        max_history_messages=10,
+    )
+
+    persona_idx = messages.index(dict(_persona_message(messages)))
+    mood_idx = messages.index(dict(_mood_message(messages)))
+    memory_idx = messages.index(dict(_memory_message(messages)))
+    style_idx = messages.index(dict(_style_message(messages)))
+    stories_idx = messages.index(dict(_stories_message(messages)))
+    news_idx = messages.index(dict(_real_news_message(messages)))
+
+    assert persona_idx < mood_idx < memory_idx < style_idx < stories_idx < news_idx
+
+    non_system = [m for m in messages if m["role"] != "system"]
+    assert non_system == [
+        {"role": "user", "content": "Старое сообщение"},
+        {"role": "assistant", "content": "Старый ответ"},
+        {"role": "user", "content": "Текущее сообщение"},
+    ]
+    assert messages[news_idx + 1 :] == non_system
+
+    # Sanity check: style block is the updated one, not defaults.
+    style_content = _style_message(messages)["content"]
+    assert "- инициатива: 55/100 (коридор 20..90)" in style_content
+    assert "- юмор: 60/100 (коридор 10..90)" in style_content
