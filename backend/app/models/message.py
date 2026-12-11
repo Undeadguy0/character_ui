@@ -6,7 +6,7 @@ import enum
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -27,6 +27,13 @@ class MessageStatus(enum.StrEnum):
     COMPLETED = "completed"
     PENDING = "pending"
     FAILED = "failed"
+
+
+class MessageType(enum.StrEnum):
+    """Timeline item kind stored in the messages table."""
+
+    MESSAGE = "message"
+    NEWS_CARD = "news_card"
 
 
 def _uuid_str() -> str:
@@ -58,6 +65,11 @@ class Message(Base):
         Enum(MessageStatus, native_enum=False, validate_strings=True),
         nullable=False,
     )
+    message_type: Mapped[MessageType] = mapped_column(
+        Enum(MessageType, native_enum=False, validate_strings=True),
+        nullable=False,
+        default=MessageType.MESSAGE,
+    )
     reply_to_message_id: Mapped[str | None] = mapped_column(
         String(36),
         ForeignKey("messages.id"),
@@ -65,6 +77,11 @@ class Message(Base):
     )
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    source_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    original_url: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    title: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    summary: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    is_fiction: Mapped[bool | None] = mapped_column(Boolean(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

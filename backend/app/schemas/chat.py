@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 MessageRole = Literal["user", "character"]
 MessageStatus = Literal["completed", "pending", "failed"]
 RetryStatus = Literal["pending"]
+MessageType = Literal["message", "news_card"]
 
 
 class CreateMessageRequest(BaseModel):
@@ -34,7 +35,7 @@ class ErrorObject(BaseModel):
 
 
 class Message(BaseModel):
-    """Single conversation message as returned by the API."""
+    """Single conversation message or chat timeline item as returned by the API."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -42,8 +43,14 @@ class Message(BaseModel):
     role: MessageRole
     content: str
     status: MessageStatus
+    type: MessageType = "message"
     reply_to_message_id: str | None = None
     error: ErrorObject | None = None
+    source_name: str | None = None
+    original_url: str | None = None
+    title: str | None = None
+    summary: str | None = None
+    is_fiction: bool | None = None
     created_at: datetime
 
 

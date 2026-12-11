@@ -15,7 +15,12 @@ from app.evaluator.base import EvaluationInput
 from app.evaluator.fallback import EvaluatorFailureReason, SafeEmotionEvaluator
 from app.llm.prompts import build_stub_reply_messages
 from app.models.character import DEFAULT_CHARACTER_ID, CharacterProfile
-from app.models.message import DEFAULT_CONVERSATION_ID, MessageRole, MessageStatus
+from app.models.message import (
+    DEFAULT_CONVERSATION_ID,
+    MessageRole,
+    MessageStatus,
+    MessageType,
+)
 from app.models.message import Message as MessageModel
 from app.schemas.chat import ErrorObject
 from app.schemas.chat import Message as MessageDTO
@@ -171,6 +176,53 @@ class ChatService:
         """Return default-conversation messages in chronological order."""
         rows = await self._load_messages()
         return [self._to_dto(row) for row in rows]
+
+    async def create_news_card_message(
+        self,
+        *,
+        source_name: str,
+        original_url: str,
+        title: str | None = None,
+        summary: str | None = None,
+        content: str = "",
+        is_fiction: bool = False,
+    ) -> MessageDTO:
+        """Persist a real-news chat timeline card.
+
+        News cards are distinct timeline items (type=news_card) with a real source.
+        Fictional stories must never be represented as news_card.
+        """
+        if is_fiction:
+            raise ValueError("Fictional story cannot be represented as news_card")
+
+        normalized_source = source_name.strip()
+        normalized_url = original_url.strip()
+        if not normalized_source or not normalized_url:
+            raise ValueError("News card requires source_name and original_url")
+
+        normalized_title = title.strip() if isinstance(title, str) else title
+        normalized_summary = summary.strip() if isinstance(summary, str) else summary
+        if normalized_title == "":
+            normalized_title = None
+        if normalized_summary == "":
+            normalized_summary = None
+
+        message = MessageModel(
+            role=MessageRole.CHARACTER,
+            content=content.strip() if isinstance(content, str) else "",
+            status=MessageStatus.COMPLETED,
+            message_type=MessageType.NEWS_CARD,
+            conversation_id=DEFAULT_CONVERSATION_ID,
+            source_name=normalized_source,
+            original_url=normalized_url,
+            title=normalized_title,
+            summary=normalized_summary,
+            is_fiction=False,
+        )
+        self._session.add(message)
+        await self._session.commit()
+        await self._session.refresh(message)
+        return self._to_dto(message)
 
     async def _acquire_reply_attempt(
         self,
@@ -813,6 +865,8 @@ class ChatService:
                 continue
             if row.role not in (MessageRole.USER, MessageRole.CHARACTER):
                 continue
+            if row.message_type != MessageType.MESSAGE:
+                continue
             history.append({"role": row.role.value, "content": row.content})
         return history
 
@@ -825,12 +879,25 @@ class ChatService:
                 message=message.error_message or "Произошла ошибка.",
             )
 
+        message_type = message.message_type
+        type_value = (
+            message_type.value
+            if isinstance(message_type, MessageType)
+            else str(message_type or MessageType.MESSAGE.value)
+        )
+
         return MessageDTO(
             id=message.id,
             role=message.role.value,
             content=message.content,
             status=message.status.value,
+            type=type_value,  # type: ignore[arg-type]
             created_at=message.created_at,
             reply_to_message_id=message.reply_to_message_id,
             error=error,
+            source_name=message.source_name,
+            original_url=message.original_url,
+            title=message.title,
+            summary=message.summary,
+            is_fiction=message.is_fiction,
         )

@@ -35,6 +35,7 @@ from app.llm.client import LLMClient
 from app.services.chat_service import ChatService
 from app.services.memory_service import MemoryService
 from app.services.mood_service import MoodService
+from app.services.settings_service import SettingsService
 
 ApplyEvaluationFn = Callable[
     [ProfileTraits, EmotionVector, EvaluationResult],
@@ -52,6 +53,7 @@ __all__ = [
     "NewsServiceDep",
     "SafeEvaluatorDep",
     "SettingsDep",
+    "SettingsServiceDep",
     "StoryServiceDep",
     "StyleServiceDep",
     "get_apply_evaluation",
@@ -63,6 +65,7 @@ __all__ = [
     "get_news_service",
     "get_safe_evaluator",
     "get_settings",
+    "get_settings_service",
     "get_story_service",
     "get_style_service",
 ]
@@ -142,6 +145,14 @@ def get_style_service(
     return StyleService(session=session)
 
 
+def get_settings_service(
+    session: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> SettingsService:
+    """Build a settings service bound to the request DB session and app settings."""
+    return SettingsService(session=session, settings=settings)
+
+
 def get_story_service(
     session: Annotated[AsyncSession, Depends(get_db)],
     llm_client: Annotated[LLMClient, Depends(get_llm_client)],
@@ -178,4 +189,5 @@ MemoryServiceDep = Annotated[MemoryService, Depends(get_memory_service)]
 NewsServiceDep = Annotated[NewsService, Depends(get_news_service)]
 StoryServiceDep = Annotated[StoryService, Depends(get_story_service)]
 StyleServiceDep = Annotated[StyleService, Depends(get_style_service)]
+SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
 ApplyEvaluationDep = Annotated[ApplyEvaluationFn, Depends(get_apply_evaluation)]

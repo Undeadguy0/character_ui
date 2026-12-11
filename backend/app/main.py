@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import chat, memory, mood, news, stories, style
+from app.api import settings as settings_api
 from app.config import get_settings
 from app.db import init_db
 from app.services.character_bootstrap import ensure_default_character
@@ -39,6 +40,7 @@ def create_app() -> FastAPI:
     application.include_router(stories.router)
     application.include_router(news.router)
     application.include_router(style.router)
+    application.include_router(settings_api.router)
     return application
 
 

@@ -55,28 +55,28 @@ description: "Task list for Web Interface feature implementation"
 
 ### Wave 2.1 — Backend settings + chat-contract foundation (parallel)
 
-- [ ] T007 [P] Create non-secret settings ORM model in `backend/app/models/settings.py` (single-row config: `id`, `llm_provider_kind`, `llm_base_url` nullable, `llm_model`, `evaluator_provider_kind`, `evaluator_display_name`, `evaluator_config` JSON non-secret, `updated_at`; no API key/token/password fields)
-- [ ] T008 [P] Create settings Pydantic schemas in `backend/app/schemas/settings.py` (GET/PUT shapes with `api_key_configured` booleans, write-only optional `api_key` inputs that are never returned, validation for provider kind and HTTP(S) URLs)
-- [ ] T009 [P] Extend chat schema/model for chat timeline card support in `backend/app/schemas/chat.py` and `backend/app/models/message.py` (support distinct news-card timeline item fields/metadata: `source_name`, `original_url`, `title/summary`, `is_fiction=false`; keep user/character SSE reply contract backward compatible)
-- [ ] T010 [P] Add frontend domain types for mood/memory/news/style/settings in `frontend/src/types/mood.ts`, `frontend/src/types/memory.ts`, `frontend/src/types/news.ts`, `frontend/src/types/style.ts`, and `frontend/src/types/settings.ts` (mirror `specs/006-web-interface/contracts/ui-api.md`; secret fields are write-only input names only)
+- [X] T007 [P] Create non-secret settings ORM model in `backend/app/models/settings.py` (single-row config: `id`, `llm_provider_kind`, `llm_base_url` nullable, `llm_model`, `evaluator_provider_kind`, `evaluator_display_name`, `evaluator_config` JSON non-secret, `updated_at`; no API key/token/password fields)
+- [X] T008 [P] Create settings Pydantic schemas in `backend/app/schemas/settings.py` (GET/PUT shapes with `api_key_configured` booleans, write-only optional `api_key` inputs that are never returned, validation for provider kind and HTTP(S) URLs)
+- [X] T009 [P] Extend chat schema/model for chat timeline card support in `backend/app/schemas/chat.py` and `backend/app/models/message.py` (support distinct news-card timeline item fields/metadata: `source_name`, `original_url`, `title/summary`, `is_fiction=false`; keep user/character SSE reply contract backward compatible)
+- [X] T010 [P] Add frontend domain types for mood/memory/news/style/settings in `frontend/src/types/mood.ts`, `frontend/src/types/memory.ts`, `frontend/src/types/news.ts`, `frontend/src/types/style.ts`, and `frontend/src/types/settings.ts` (mirror `specs/006-web-interface/contracts/ui-api.md`; secret fields are write-only input names only)
 
 ### Wave 2.2 — Backend services/API wiring (parallel after 2.1)
 
-- [ ] T011 [P] Implement settings service in `backend/app/services/settings_service.py` (read/update non-secret settings, report `api_key_configured` from env/server-side state, accept write-only secret replacement without persisting/echoing value, clear/ignore empty secret input)
-- [ ] T012 [P] Extend chat service for news-card timeline items in `backend/app/services/chat_service.py` (persist/list news-card message type safely; never represent fictional story as `news_card`; preserve retry/no-duplicate semantics)
-- [ ] T013 [P] Add settings API router in `backend/app/api/settings.py` (GET `/api/settings`, PUT `/api/settings` per `specs/006-web-interface/contracts/ui-api.md`; return configured booleans only; no secrets in response/logs)
+- [X] T011 [P] Implement settings service in `backend/app/services/settings_service.py` (read/update non-secret settings, report `api_key_configured` from env/server-side state, accept write-only secret replacement without persisting/echoing value, clear/ignore empty secret input)
+- [X] T012 [P] Extend chat service for news-card timeline items in `backend/app/services/chat_service.py` (persist/list news-card message type safely; never represent fictional story as `news_card`; preserve retry/no-duplicate semantics)
+- [X] T013 [P] Add settings API router in `backend/app/api/settings.py` (GET `/api/settings`, PUT `/api/settings` per `specs/006-web-interface/contracts/ui-api.md`; return configured booleans only; no secrets in response/logs)
 
 ### Wave 2.3 — Backend integration + app registration (sequential where same files)
 
-- [ ] T014 Register settings model/router/dependency wiring in `backend/app/models/__init__.py`, `backend/app/dependencies.py`, and `backend/app/main.py`
-- [ ] T015 [P] Add backend integration tests for settings secret-safety contract in `backend/tests/integration/test_settings_api.py` (GET/PUT never return secret, write-only replacement keeps/updates configured status, invalid URL/provider returns validation error)
-- [ ] T016 [P] Add backend integration test for chat news-card contract extension in `backend/tests/integration/test_chat_news_card.py` (news card listed as distinct type with source URL; user/character retry flow unchanged)
+- [X] T014 Register settings model/router/dependency wiring in `backend/app/models/__init__.py`, `backend/app/dependencies.py`, and `backend/app/main.py`
+- [X] T015 [P] Add backend integration tests for settings secret-safety contract in `backend/tests/integration/test_settings_api.py` (GET/PUT never return secret, write-only replacement keeps/updates configured status, invalid URL/provider returns validation error)
+- [X] T016 [P] Add backend integration test for chat news-card contract extension in `backend/tests/integration/test_chat_news_card.py` (news card listed as distinct type with source URL; user/character retry flow unchanged)
 
 ### Wave 2.4 — Frontend shared shell/stores (parallel)
 
-- [ ] T017 [P] Create API modules for existing backends in `frontend/src/api/mood.ts`, `frontend/src/api/memory.ts`, `frontend/src/api/news.ts`, `frontend/src/api/style.ts`, and `frontend/src/api/settings.ts` (use `frontend/src/api/client.ts`; no secret read-back)
-- [ ] T018 [P] Create Pinia stores skeletons with loading/empty/error state in `frontend/src/stores/chat.ts`, `frontend/src/stores/mood.ts`, `frontend/src/stores/memory.ts`, `frontend/src/stores/news.ts`, `frontend/src/stores/style.ts`, and `frontend/src/stores/settings.ts`
-- [ ] T019 [P] Build "Дневник" app shell layout (header, chat area, character panel slot, tabs area, responsive desktop/mobile containers) in `frontend/src/App.vue` and `frontend/src/components/common/AppTabs.vue`
+- [X] T017 [P] Create API modules for existing backends in `frontend/src/api/mood.ts`, `frontend/src/api/memory.ts`, `frontend/src/api/news.ts`, `frontend/src/api/style.ts`, and `frontend/src/api/settings.ts` (use `frontend/src/api/client.ts`; no secret read-back)
+- [X] T018 [P] Create Pinia stores skeletons with loading/empty/error state in `frontend/src/stores/chat.ts`, `frontend/src/stores/mood.ts`, `frontend/src/stores/memory.ts`, `frontend/src/stores/news.ts`, `frontend/src/stores/style.ts`, and `frontend/src/stores/settings.ts`
+- [X] T019 [P] Build "Дневник" app shell layout (header, chat area, character panel slot, tabs area, responsive desktop/mobile containers) in `frontend/src/App.vue` and `frontend/src/components/common/AppTabs.vue`
 
 **Checkpoint**: Foundation ready — settings API exists, chat contract supports required message types, shared stores/API/shell are in place; US1–US4 can proceed.
 
