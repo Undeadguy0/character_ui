@@ -7,6 +7,7 @@ import AppTabs from '@/components/common/AppTabs.vue'
 import MemoryTab from '@/components/tabs/MemoryTab.vue'
 import NewsTab from '@/components/tabs/NewsTab.vue'
 import StyleTab from '@/components/tabs/StyleTab.vue'
+import SettingsTab from '@/components/tabs/SettingsTab.vue'
 import { useMoodStore } from '@/stores/mood'
 
 interface AppTabItem {
@@ -165,13 +166,7 @@ function selectMobileTab(id: string): void {
 
             <template #settings>
               <slot name="settings-tab">
-                <div class="panel-placeholder panel-placeholder--tab">
-                  <p class="panel-placeholder__eyebrow">Настройки</p>
-                  <h2 class="panel-placeholder__title">Провайдеры и источники</h2>
-                  <p class="panel-placeholder__text">
-                    Настройки LLM, RSS-источников и оценщика появятся в этом разделе.
-                  </p>
-                </div>
+                <SettingsTab />
               </slot>
             </template>
           </AppTabs>

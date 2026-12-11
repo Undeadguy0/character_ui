@@ -170,19 +170,19 @@ description: "Task list for Web Interface feature implementation"
 
 ### Wave 6.1 — Backend/settings contract hardening (parallel)
 
-- [ ] T043 [P] [US4] Implement safe settings persistence/update rules in `backend/app/services/settings_service.py` (non-secret fields persisted; secret inputs write-only; empty input means unchanged; no secret in returned payload/logs)
-- [ ] T044 [P] [US4] Add/adjust settings API validation and error mapping in `backend/app/api/settings.py` and `backend/app/schemas/settings.py` (actionable Russian errors, invalid provider/URL rejected, configured booleans only)
+- [X] T043 [P] [US4] Implement safe settings persistence/update rules in `backend/app/services/settings_service.py` (non-secret fields persisted; secret inputs write-only; empty input means unchanged; no secret in returned payload/logs)
+- [X] T044 [P] [US4] Add/adjust settings API validation and error mapping in `backend/app/api/settings.py` and `backend/app/schemas/settings.py` (actionable Russian errors, invalid provider/URL rejected, configured booleans only)
 
 ### Wave 6.2 — Frontend settings UI (parallel)
 
-- [ ] T045 [P] [US4] Implement settings store in `frontend/src/stores/settings.ts` (load/save settings, track configured status, keep secret inputs local/write-only, clear secret inputs after successful save)
-- [ ] T046 [P] [US4] Implement Settings tab UI in `frontend/src/components/tabs/SettingsTab.vue` (LLM provider/model/base URL, RSS sources management, evaluator provider settings; configured/not configured indicators; write-only secret inputs with show/hide for newly typed value only)
+- [X] T045 [P] [US4] Implement settings store in `frontend/src/stores/settings.ts` (load/save settings, track configured status, keep secret inputs local/write-only, clear secret inputs after successful save)
+- [X] T046 [P] [US4] Implement Settings tab UI in `frontend/src/components/tabs/SettingsTab.vue` (LLM provider/model/base URL, RSS sources management, evaluator provider settings; configured/not configured indicators; write-only secret inputs with show/hide for newly typed value only)
 
 ### Wave 6.3 — Integration and security checks (parallel)
 
-- [ ] T047 [US4] Wire Settings tab and RSS source management flows in `frontend/src/components/common/AppTabs.vue`, `frontend/src/components/tabs/SettingsTab.vue`, and `frontend/src/stores/news.ts` (reuse `/api/news/sources` CRUD; show save/error states)
-- [ ] T048 [P] [US4] Add Vitest tests for secret-safe settings behavior in `frontend/src/components/tabs/SettingsTab.test.ts` (no stored secret rendered after load/save, configured status shown, show/hide toggles only typed value)
-- [ ] T049 [P] [US4] Extend backend settings integration tests for secret non-exposure in `backend/tests/integration/test_settings_api.py` (response body contains no submitted secret value; logs/errors remain secret-free for failure path)
+- [X] T047 [US4] Wire Settings tab and RSS source management flows in `frontend/src/components/common/AppTabs.vue`, `frontend/src/components/tabs/SettingsTab.vue`, and `frontend/src/stores/news.ts` (reuse `/api/news/sources` CRUD; show save/error states)
+- [X] T048 [P] [US4] Add Vitest tests for secret-safe settings behavior in `frontend/src/components/tabs/SettingsTab.test.ts` (no stored secret rendered after load/save, configured status shown, show/hide toggles only typed value)
+- [X] T049 [P] [US4] Extend backend settings integration tests for secret non-exposure in `backend/tests/integration/test_settings_api.py` (response body contains no submitted secret value; logs/errors remain secret-free for failure path)
 
 **Checkpoint**: US4 works independently; settings are usable and secret-safe.
 

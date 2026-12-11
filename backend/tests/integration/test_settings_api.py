@@ -13,6 +13,7 @@ Safety/validation properties asserted:
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any
 
@@ -264,9 +265,97 @@ async def test_put_settings_empty_or_omitted_secret_keeps_existing_status(
     assert emptied_payload["evaluator"]["api_key_configured"] is True
     assert emptied_payload["llm"]["model"] == "model-after-empty-secret"
 
-    # Runtime secrets remain intact.
+    # Runtime secrets must remain the originals (empty input never clears).
     assert test_settings.openai_api_key.get_secret_value() == FAKE_LLM_SECRET
     assert test_settings.evaluator_api_key.get_secret_value() == FAKE_EVALUATOR_SECRET
+
+
+async def test_put_settings_validation_error_never_exposes_secret_in_response_or_logs(
+    client: AsyncClient,
+    test_settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Invalid update must not leak a submitted secret in response body or logs."""
+    _clear_runtime_secrets(test_settings)
+
+    with caplog.at_level(logging.WARNING):
+        response = await client.put(
+            "/api/settings",
+            json=_settings_payload(
+                llm_api_key=FAKE_LLM_SECRET,
+                evaluator_api_key=FAKE_EVALUATOR_SECRET,
+                llm_base_url="ftp://invalid.example.test",  # invalid scheme -> 422
+            ),
+        )
+
+    assert response.status_code == 422
+    payload = response.json()
+    assert payload["error"]["code"] == "validation_error"
+    message = payload["error"]["message"]
+    assert "http://" in message or "https://" in message
+
+    # The submitted secrets must not appear in the error response.
+    _assert_no_secret_values(response.text, FAKE_LLM_SECRET, FAKE_EVALUATOR_SECRET)
+    assert "api_key" not in str(payload["error"])
+
+    # The submitted secrets must not appear in any captured logs.
+    assert FAKE_LLM_SECRET not in caplog.text
+    assert FAKE_EVALUATOR_SECRET not in caplog.text
+
+    # Invalid request must not apply the submitted secret to runtime.
+    assert test_settings.openai_api_key.get_secret_value() == ""
+    assert test_settings.evaluator_api_key.get_secret_value() == ""
+    assert os.environ.get("OPENAI_API_KEY") is None
+    assert os.environ.get("EVALUATOR_API_KEY") is None
+
+
+async def test_put_settings_internal_error_never_exposes_secret_in_response_or_logs(
+    client: AsyncClient,
+    test_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Internal failure path must keep submitted secrets out of response and logs."""
+    _clear_runtime_secrets(test_settings)
+
+    async def _boom(self: object, payload: object) -> Any:
+        raise RuntimeError("simulated settings storage failure")
+
+    monkeypatch.setattr(
+        "app.services.settings_service.SettingsService.update_settings",
+        _boom,
+    )
+
+    with caplog.at_level(logging.ERROR):
+        response = await client.put(
+            "/api/settings",
+            json=_settings_payload(
+                llm_api_key=FAKE_LLM_SECRET,
+                evaluator_api_key=FAKE_EVALUATOR_SECRET,
+                llm_model="model-on-failure",
+            ),
+        )
+
+    assert response.status_code == 500
+    payload = response.json()
+    assert payload["error"] == {
+        "code": "internal_error",
+        "message": "Не удалось сохранить настройки.",
+    }
+
+    # The submitted secrets must not appear in the error response.
+    _assert_no_secret_values(response.text, FAKE_LLM_SECRET, FAKE_EVALUATOR_SECRET)
+
+    # The submitted secrets must not appear in logs (including exception logs).
+    assert FAKE_LLM_SECRET not in caplog.text
+    assert FAKE_EVALUATOR_SECRET not in caplog.text
+
+    # A representative log record is present for the failure path (sanity check
+    # that we actually exercised logging), while still secret-free.
+    error_records = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert any(
+        "Failed to update application settings" in r.getMessage() for r in error_records
+    )
 
 
 async def test_put_settings_rejects_invalid_provider_with_422(

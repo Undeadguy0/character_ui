@@ -47,9 +47,19 @@ _LLM_API_KEY_ENV = "OPENAI_API_KEY"
 _EVALUATOR_API_KEY_ENV = "EVALUATOR_API_KEY"
 
 
-def _has_secret_value(value: str | None) -> bool:
-    """Return True when a write-only secret input contains a real value."""
-    return value is not None and value.strip() != ""
+def _normalize_secret_input(value: str | None) -> str | None:
+    """Return a cleaned secret replacement value, or None when unchanged.
+
+    Empty / whitespace-only inputs are treated as "unchanged" so callers never
+    clear or persist an accidental blank secret. The returned value is the
+    stripped secret and must never be logged or stored in the database.
+    """
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    return cleaned
 
 
 def _secret_is_configured(value: SecretStr | str | None) -> bool:
@@ -73,9 +83,8 @@ def _apply_process_secret(
     for the current process lifetime. It is intentionally not persisted to DB.
     Callers must not log ``value``.
     """
-    cleaned = value.strip()
-    os.environ[env_name] = cleaned
-    setattr(settings, attr, SecretStr(cleaned))
+    os.environ[env_name] = value
+    setattr(settings, attr, SecretStr(value))
 
 
 def _normalize_evaluator_config(value: Any) -> dict[str, object]:
@@ -151,19 +160,22 @@ class SettingsService:
         row.evaluator_config = evaluator_config
 
         # Apply write-only secret replacements to process runtime only.
-        if _has_secret_value(payload.llm.api_key):
+        # Empty / whitespace-only input means "unchanged" (never clear/persist).
+        llm_api_key = _normalize_secret_input(payload.llm.api_key)
+        if llm_api_key is not None:
             _apply_process_secret(
                 env_name=_LLM_API_KEY_ENV,
-                value=payload.llm.api_key or "",
+                value=llm_api_key,
                 settings=self._settings,
                 attr="openai_api_key",
             )
             logger.info("LLM API key replacement accepted for process runtime")
 
-        if _has_secret_value(payload.evaluator.api_key):
+        evaluator_api_key = _normalize_secret_input(payload.evaluator.api_key)
+        if evaluator_api_key is not None:
             _apply_process_secret(
                 env_name=_EVALUATOR_API_KEY_ENV,
-                value=payload.evaluator.api_key or "",
+                value=evaluator_api_key,
                 settings=self._settings,
                 attr="evaluator_api_key",
             )

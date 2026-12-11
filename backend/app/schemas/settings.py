@@ -52,7 +52,16 @@ def _validate_http_url(value: str | None) -> str | None:
         return None
     parts = urlsplit(stripped)
     if parts.scheme not in {"http", "https"} or not parts.netloc:
-        msg = "must be an absolute HTTP(S) URL"
+        msg = "Укажите корректный URL: он должен начинаться с http:// или https://."
+        raise ValueError(msg)
+    return stripped
+
+
+def _normalize_required_text(value: str, *, field_name: str) -> str:
+    """Strip required text and reject empty values with a Russian message."""
+    stripped = value.strip()
+    if not stripped:
+        msg = f"Поле «{field_name}» не может быть пустым."
         raise ValueError(msg)
     return stripped
 
@@ -141,6 +150,12 @@ class LLMSettingsUpdate(BaseModel):
         repr=False,
     )
 
+    @field_validator("model")
+    @classmethod
+    def validate_model(cls, value: str) -> str:
+        """Reject empty model names with an actionable Russian message."""
+        return _normalize_required_text(value, field_name="Модель LLM")
+
     @field_validator("base_url")
     @classmethod
     def validate_base_url(cls, value: str | None) -> str | None:
@@ -179,6 +194,12 @@ class EvaluatorSettingsUpdate(BaseModel):
         ),
         repr=False,
     )
+
+    @field_validator("display_name")
+    @classmethod
+    def validate_display_name(cls, value: str) -> str:
+        """Reject empty evaluator names with an actionable Russian message."""
+        return _normalize_required_text(value, field_name="Название оценщика")
 
     @field_validator("api_key", mode="before")
     @classmethod
