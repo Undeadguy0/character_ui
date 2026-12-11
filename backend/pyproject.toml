@@ -12,6 +12,7 @@ dependencies = [
     "aiosqlite",
     "openai",
     "httpx",
+    "feedparser",
 ]
 
 [dependency-groups]

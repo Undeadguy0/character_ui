@@ -17,8 +17,8 @@
 
 **Purpose**: Add missing dependency and prepare feature module scaffolding.
 
-- [ ] T001 Add `feedparser` dependency in `backend/pyproject.toml` and refresh `backend/uv.lock` (keep existing stack/dependencies unchanged otherwise)
-- [ ] T002 [P] Create feature module placeholders `backend/app/models/news.py`, `backend/app/models/style.py`, `backend/app/schemas/news.py`, `backend/app/schemas/style.py`, `backend/app/services/news_service.py`, `backend/app/services/style_service.py`, `backend/app/api/news.py`, `backend/app/api/style.py` with minimal docstrings/exports
+- [X] T001 Add `feedparser` dependency in `backend/pyproject.toml` and refresh `backend/uv.lock` (keep existing stack/dependencies unchanged otherwise)
+- [X] T002 [P] Create feature module placeholders `backend/app/models/news.py`, `backend/app/models/style.py`, `backend/app/schemas/news.py`, `backend/app/schemas/style.py`, `backend/app/services/news_service.py`, `backend/app/services/style_service.py`, `backend/app/api/news.py`, `backend/app/api/style.py` with minimal docstrings/exports
 
 ---
 
