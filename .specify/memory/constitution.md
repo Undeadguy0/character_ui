@@ -32,7 +32,7 @@ Sync Impact Report
 ## Core Principles
 
 ### I. Source Priority and Naivety (NON-NEGOTIABLE)
-- Source priority MUST follow this order: `ТЗ.md` > `STRUCTURE.md` > `design/`
+- Source priority MUST follow this order: исходное ТЗ > `STRUCTURE.md` > `design/`
   > `AGENTS.md`. When a lower-priority document conflicts with a higher one, the
   higher-priority document wins.
 - Contradictions, missing details, or ambiguous requirements MUST NOT be guessed.
@@ -69,7 +69,7 @@ the system portable and testable.
 ### III. Quality Gates (NON-NEGOTIABLE)
 - A task is DONE only when all of the following are true: `uv run pytest`
   passes; `uv run ruff check .` and `uv run ruff format .` produce no errors;
-  `uv run mypy app` passes; the verification scenario from `ТЗ.md` section 11 is
+  `uv run mypy app` passes; the verification scenario from the original task specification, section 11 is
   not broken.
 - Changes that touch external integrations MUST include tests for failure
   scenarios (e.g., evaluator/LLM/RSS failure) using mocks (`respx` or equivalent
@@ -88,7 +88,7 @@ the system still behaves as specified.
 - Secrets MUST NOT be printed to logs, test output, error messages, or AI
   transcripts.
 - AI work history MUST be preserved in `ai-transcripts/` as required by
-  `ТЗ.md` section 12, while remaining free of secrets.
+  section 12 of the original task specification, while remaining free of secrets.
 
 **Rationale**: The project integrates third-party model providers and is
 evaluated with AI-assisted development; strict secret handling prevents
@@ -116,7 +116,7 @@ reduce ambiguity in a spec-driven project and make agent/human handoff safe.
   change journal.
 - **Data**: a single SQLite file stores messages, memory facts, story timeline,
   emotion journal, style parameters, and news cache. Schema/model changes MUST
-  preserve the three-layer character model defined by `ТЗ.md` (stable traits,
+  preserve the three-layer character model defined by the original task specification (stable traits,
   current mood, memory).
 - **Frontend**: Vue 3 + TypeScript SPA with chat, character panel, memory/news/
   style tabs, CSS-variable themes from `design/tokens.css`, and SSE
@@ -130,7 +130,7 @@ reduce ambiguity in a spec-driven project and make agent/human handoff safe.
 
 ## Development Workflow
 
-- Read before acting: `ТЗ.md`, `STRUCTURE.md`, `DECISIONS.md`, `AGENTS.md`; for
+- Read before acting: `STRUCTURE.md`, `DECISIONS.md`, `AGENTS.md`; for
   UI work also read `design/README.md`, `design/STYLEGUIDE.md`,
   `design/tokens.css`, and relevant files in `design/mockups/`.
 - Before creating new structure, follow `STRUCTURE.md`; if a deviation is needed,
@@ -140,14 +140,14 @@ reduce ambiguity in a spec-driven project and make agent/human handoff safe.
   `uv run mypy app`). Frontend work runs from `frontend/` (`npm install`,
   `npm run dev`, `npm run build`).
 - Every completed task MUST leave tests/lint/types in a passing state and MUST
-  keep `ТЗ.md` section 11 scenario intact.
+  keep the original task specification section 11 scenario intact.
 - When a contradiction or material ambiguity is found, stop and ask the user,
   then record the resolution in `DECISIONS.md` before relying on it.
 
 ## Governance
 
 - This constitution supersedes local habits and ad-hoc agent instructions for
-  repository process. `ТЗ.md`, `STRUCTURE.md`, `design/`, and `AGENTS.md`
+  repository process. `STRUCTURE.md`, `design/`, and `AGENTS.md`
   remain the functional source hierarchy defined in Principle I; this file
   governs how work is performed and validated.
 - Amendments MUST be made by updating this file in the same change as the
@@ -162,6 +162,6 @@ reduce ambiguity in a spec-driven project and make agent/human handoff safe.
   Principles and Quality Gates. Violations require either a fix or an explicit,
   recorded exception in `DECISIONS.md` with user approval.
 - Runtime development guidance lives in `AGENTS.md`; project decisions live in
-  `DECISIONS.md`; functional requirements live in `ТЗ.md`.
+  `DECISIONS.md`; functional requirements come from the original task specification and are refined in `specs/`.
 
 **Version**: 1.0.0 | **Ratified**: 2026-12-08 | **Last Amended**: 2026-12-08
