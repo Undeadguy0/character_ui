@@ -737,8 +737,8 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
-  padding: 8px 14px;
+  min-height: 44px;
+  padding: 10px 14px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--color-outline);
   background: var(--color-surface);
@@ -1238,8 +1238,16 @@ onMounted(() => {
 }
 
 .news-tab__small-btn {
-  min-height: 32px;
-  padding: 5px 10px;
+  min-height: 36px;
+  padding: 7px 10px;
+}
+
+@media (max-width: 720px) {
+  .news-tab__small-btn {
+    /* Touch-friendly target on phones. */
+    min-height: 44px;
+    padding: 10px 12px;
+  }
 }
 
 .news-tab__secondary-btn:hover:not(:disabled),

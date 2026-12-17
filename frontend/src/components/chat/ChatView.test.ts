@@ -25,6 +25,7 @@ const {
   getReplyStreamPathMock,
   listConversationsMock,
   createConversationMock,
+  deleteConversationMock,
   submitStyleFeedbackMock,
 } = vi.hoisted(() => ({
   listMessagesMock: vi.fn(),
@@ -37,6 +38,7 @@ const {
   ),
   listConversationsMock: vi.fn(),
   createConversationMock: vi.fn(),
+  deleteConversationMock: vi.fn(),
   submitStyleFeedbackMock: vi.fn(),
 }))
 
@@ -51,6 +53,7 @@ vi.mock('@/api/chat', () => ({
 vi.mock('@/api/conversations', () => ({
   listConversations: listConversationsMock,
   createConversation: createConversationMock,
+  deleteConversation: deleteConversationMock,
 }))
 
 vi.mock('@/api/style', () => ({
@@ -201,6 +204,7 @@ describe('ChatView', () => {
     getReplyStreamPathMock.mockClear()
     listConversationsMock.mockReset().mockResolvedValue({ items: [CONVERSATION] })
     createConversationMock.mockReset()
+    deleteConversationMock.mockReset()
     submitStyleFeedbackMock.mockReset()
   })
 
@@ -413,5 +417,80 @@ describe('ChatView', () => {
       upEl.className.includes('selected') ||
       upEl.className.includes('active')
     expect(isSelected, 'selected positive feedback should be visually/semantically marked').toBe(true)
+  })
+  it('does not show the redundant multi-chat hint next to the picker', async () => {
+    const wrapper = await mountView()
+
+    expect(wrapper.text()).not.toContain('У персонажа может быть несколько чатов')
+  })
+
+  it('renders a delete-chat button next to the new-chat button', async () => {
+    const wrapper = await mountView()
+
+    const newChat = findButtonByText(wrapper, /Новый чат/)
+    const deleteChat = findButtonByText(wrapper, /Удалить чат/)
+    expect(newChat).toBeTruthy()
+    expect(deleteChat).toBeTruthy()
+    // Enabled because a conversation is selected in this fixture.
+    expect(deleteChat!.disabled).toBe(false)
+  })
+
+  it('disables the delete-chat button when no conversation is selected', async () => {
+    listConversationsMock.mockResolvedValue({ items: [] })
+
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const charactersStore = useCharactersStore()
+    charactersStore.characters = [CHARACTER as any]
+    charactersStore.selectedCharacterId = CHARACTER.id
+    charactersStore.conversations = []
+    charactersStore.selectedConversationId = null
+
+    const wrapper = mount(ChatView, { global: { plugins: [pinia] } })
+    await flushPromises()
+    await flushPromises()
+
+    const deleteChat = findButtonByText(wrapper, /Удалить чат/)
+    // The picker is still shown for a character, but deletion is unavailable.
+    expect(deleteChat?.disabled).toBe(true)
+  })
+
+  it('deletes the selected conversation after confirmation and selects the next one', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    deleteConversationMock.mockResolvedValue(undefined)
+
+    const second = { ...CONVERSATION, id: 'conv-2' }
+    listConversationsMock.mockResolvedValue({ items: [CONVERSATION, second] })
+
+    const wrapper = await mountView()
+    // After deletion the panel reloads conversations; the first remaining one is picked.
+    listConversationsMock.mockResolvedValue({ items: [second] })
+
+    const deleteChat = findButtonByText(wrapper, /Удалить чат/)
+    expect(deleteChat).toBeTruthy()
+
+    deleteChat!.click()
+    await flushPromises()
+    await flushPromises()
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(deleteConversationMock).toHaveBeenCalledWith('conv-1')
+    expect(useCharactersStore().selectedConversationId).toBe('conv-2')
+
+    confirmSpy.mockRestore()
+  })
+
+  it('does not delete the conversation when the user cancels', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const wrapper = await mountView()
+
+    const deleteChat = findButtonByText(wrapper, /Удалить чат/)
+    deleteChat!.click()
+    await flushPromises()
+
+    expect(deleteConversationMock).not.toHaveBeenCalled()
+    expect(useCharactersStore().selectedConversationId).toBe('conv-1')
+
+    confirmSpy.mockRestore()
   })
 })

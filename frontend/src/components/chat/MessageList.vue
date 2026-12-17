@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 
 import MessageBubble from '@/components/chat/MessageBubble.vue'
 import TypingIndicator from '@/components/chat/TypingIndicator.vue'
@@ -161,16 +161,61 @@ function statusText(status: Message['status']): string | null {
       return null
   }
 }
+
+const scrollRef = ref<HTMLElement | null>(null)
+/** Stay pinned to the newest message unless the user scrolled up. */
+const isPinnedToBottom = ref(true)
+
+const BOTTOM_THRESHOLD_PX = 48
+
+function updatePinnedState(): void {
+  const el = scrollRef.value
+  if (!el) return
+  const distance = el.scrollHeight - el.scrollTop - el.clientHeight
+  isPinnedToBottom.value = distance <= BOTTOM_THRESHOLD_PX
+}
+
+function scrollToBottom(): void {
+  const el = scrollRef.value
+  if (!el) return
+  el.scrollTop = el.scrollHeight
+}
+
+function onScroll(): void {
+  updatePinnedState()
+}
+
+watch(
+  () => [props.messages.length, props.isTyping, showTyping.value],
+  async () => {
+    if (!isPinnedToBottom.value) return
+    await nextTick()
+    scrollToBottom()
+  },
+  { flush: 'post' },
+)
+
+watch(
+  () => props.messages.map((message) => message.content).join('\u0000'),
+  async () => {
+    if (!isPinnedToBottom.value) return
+    await nextTick()
+    scrollToBottom()
+  },
+  { flush: 'post' },
+)
 </script>
 
 <template>
   <div
     class="message-list"
     :class="{ 'message-list--empty': isEmpty }"
+    ref="scrollRef"
     role="log"
     aria-live="polite"
     aria-relevant="additions"
     :aria-label="`Переписка с ${characterName}`"
+    @scroll.passive="onScroll"
   >
     <div
       v-if="isEmpty"
@@ -201,7 +246,7 @@ function statusText(status: Message['status']): string | null {
       <p class="message-list__empty-body">{{ emptyHint }}</p>
     </div>
 
-    <template v-else>
+    <div v-else class="message-list__content">
       <template v-for="message in visibleMessages" :key="message.id">
         <article
           v-if="kindOf(message) === 'news_card'"
@@ -289,7 +334,7 @@ function statusText(status: Message['status']): string | null {
       </template>
 
       <TypingIndicator v-if="showTyping" :character-name="characterName" />
-    </template>
+    </div>
   </div>
 </template>
 
@@ -298,12 +343,23 @@ function statusText(status: Message['status']): string | null {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-md) var(--space-chat-gutter) var(--space-sm);
+  background: var(--color-surface);
+}
+
+/* Bottom-align short conversations without breaking scrolling for long ones.
+   Applying justify-content directly to the scroller clips overflowing content
+   above the scrollable area, which makes the timeline unscrollable. */
+.message-list__content {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   gap: var(--space-message-gap);
-  padding: var(--space-md) var(--space-chat-gutter) var(--space-sm);
-  background: var(--color-surface);
+  min-height: 100%;
+  flex: 0 0 auto;
 }
 
 .message-list--empty {

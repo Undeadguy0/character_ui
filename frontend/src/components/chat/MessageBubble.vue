@@ -457,4 +457,11 @@ function formatMessageTime(iso: string): string {
   white-space: nowrap;
   border: 0;
 }
+
+@media (max-width: 720px) {
+  .message-bubble__feedback-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 </style>

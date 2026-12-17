@@ -36,54 +36,66 @@ function toggleButton(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('EmotionJournal collapse', () => {
-  it('is expanded by default and shows entries', () => {
+  it('is collapsed by default and keeps the count visible', () => {
     const wrapper = mountJournal()
 
-    expect(toggleButton(wrapper).attributes('aria-expanded')).toBe('true')
+    expect(toggleButton(wrapper).attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('#emotion-journal-body').isVisible()).toBe(false)
+    // Collapsed by default, but the entry count is still readable.
+    expect(wrapper.find('[aria-label="Количество записей"]').text()).toBe('1')
+    expect(wrapper.text()).toContain('Нажмите, чтобы раскрыть')
+  })
+
+  it('shows entries after expanding', async () => {
+    const wrapper = mountJournal()
+
+    await toggleButton(wrapper).trigger('click')
+
     expect(wrapper.text()).toContain('Тёплое приветствие')
     expect(wrapper.text()).toContain('Радость')
   })
 
-  it('collapses entries on click and exposes aria-expanded=false', async () => {
+  it('expands on click and exposes aria-expanded=true', async () => {
     const wrapper = mountJournal()
 
-    await toggleButton(wrapper).trigger('click')
-
-    expect(toggleButton(wrapper).attributes('aria-expanded')).toBe('false')
-    const body = wrapper.find('#emotion-journal-body')
-    expect(body.isVisible()).toBe(false)
-    expect(body.attributes('aria-hidden')).toBe('true')
-  })
-
-  it('keeps the entry count visible while collapsed', async () => {
-    const wrapper = mountJournal([makeEntry(), makeEntry({ id: 'log-2' })])
-
-    await toggleButton(wrapper).trigger('click')
-
-    // The header count badge stays; entries themselves are hidden.
-    expect(wrapper.find('[aria-label="Количество записей"]').text()).toBe('2')
-    expect(wrapper.text()).toContain('2 записей')
-  })
-
-  it('expands again on a second click', async () => {
-    const wrapper = mountJournal()
-
-    await toggleButton(wrapper).trigger('click')
     await toggleButton(wrapper).trigger('click')
 
     expect(toggleButton(wrapper).attributes('aria-expanded')).toBe('true')
-    expect(wrapper.find('#emotion-journal-body').isVisible()).toBe(true)
-    expect(wrapper.text()).toContain('Тёплое приветствие')
+    const body = wrapper.find('#emotion-journal-body')
+    expect(body.isVisible()).toBe(true)
+    expect(body.attributes('aria-hidden')).toBe('false')
+  })
+
+  it('reports the entry count while collapsed', async () => {
+    const wrapper = mountJournal([makeEntry(), makeEntry({ id: 'log-2' })])
+
+    // Collapsed by default: the badge and the hint both expose the count.
+    expect(wrapper.find('[aria-label="Количество записей"]').text()).toBe('2')
+    expect(wrapper.text()).toContain('2 записей')
+
+    await toggleButton(wrapper).trigger('click')
+
+    expect(wrapper.find('[aria-label="Количество записей"]').text()).toBe('2')
+  })
+
+  it('collapses again on a second click', async () => {
+    const wrapper = mountJournal()
+
+    await toggleButton(wrapper).trigger('click')
+    await toggleButton(wrapper).trigger('click')
+
+    expect(toggleButton(wrapper).attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('#emotion-journal-body').isVisible()).toBe(false)
   })
 
   it('emits update:expanded with the new state', async () => {
     const wrapper = mountJournal()
 
     await toggleButton(wrapper).trigger('click')
-    expect(wrapper.emitted('update:expanded')?.[0]).toEqual([false])
+    expect(wrapper.emitted('update:expanded')?.[0]).toEqual([true])
 
     await toggleButton(wrapper).trigger('click')
-    expect(wrapper.emitted('update:expanded')?.[1]).toEqual([true])
+    expect(wrapper.emitted('update:expanded')?.[1]).toEqual([false])
   })
 
   it('respects a controlled expanded=false prop', () => {
@@ -122,12 +134,17 @@ describe('EmotionJournal collapse', () => {
     expect(wrapper.text()).toContain('Пока нет записей')
   })
 
-  it('does not render the empty state while collapsed', async () => {
+  it('shows the empty state only after expanding', async () => {
     const wrapper = mountJournal([])
+
+    // Collapsed: the body is marked hidden for assistive tech too.
+    expect(wrapper.find('#emotion-journal-body').attributes('aria-hidden')).toBe('true')
+    expect(wrapper.find('.emotion-journal__hint--collapsed').exists()).toBe(true)
 
     await toggleButton(wrapper).trigger('click')
 
-    expect(wrapper.find('#emotion-journal-body').isVisible()).toBe(false)
+    expect(wrapper.find('#emotion-journal-body').attributes('aria-hidden')).toBe('false')
+    expect(wrapper.find('.emotion-journal__state--empty').exists()).toBe(true)
   })
 
   it('keeps loading state reachable while expanded', () => {

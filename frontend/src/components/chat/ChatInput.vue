@@ -171,4 +171,11 @@ function onKeydown(event: KeyboardEvent): void {
 .chat-input__send-icon {
   display: block;
 }
+
+@media (max-width: 720px) {
+  .chat-input__send {
+    width: 44px;
+    height: 44px;
+  }
+}
 </style>

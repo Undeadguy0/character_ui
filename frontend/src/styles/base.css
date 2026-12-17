@@ -173,3 +173,27 @@ select:disabled {
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * Touch targets on phones.
+ *
+ * Small utility buttons (list actions, toggles, source controls) were 32-36px
+ * tall, which is below the 44px comfortable minimum. Scoped component styles
+ * win over this global rule for padding, so min-height/min-width are set with
+ * enough specificity for the common button shapes only.
+ */
+@media (max-width: 720px) {
+  /* `!important` is deliberate: component styles are scoped and set their own
+     32-36px heights, which would otherwise win over this global accessibility
+     floor. */
+  button,
+  [role='button'],
+  a.button {
+    min-height: 44px !important;
+  }
+
+  button[aria-label]:not(:disabled),
+  button[role='tab'] {
+    min-width: 44px !important;
+  }
+}

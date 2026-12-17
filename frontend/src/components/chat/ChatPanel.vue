@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
-import { createConversation } from '@/api/conversations'
+import { createConversation, deleteConversation } from '@/api/conversations'
 import { getSafeErrorMessage } from '@/api/client'
 import ChatInput from '@/components/chat/ChatInput.vue'
 import MessageList from '@/components/chat/MessageList.vue'
@@ -18,6 +18,7 @@ const charactersStore = useCharactersStore()
 const chatStore = useChatStore()
 
 const isCreatingConversation = ref(false)
+const isDeletingConversation = ref(false)
 const localError = ref<string | null>(null)
 
 const selectedCharacter = computed(() => charactersStore.selectedCharacter)
@@ -30,7 +31,9 @@ const selectedConversationId = computed(() => charactersStore.selectedConversati
 const hasConversations = computed(() => conversations.value.length > 0)
 const hasSelectedConversation = computed(() => !!selectedConversationId.value)
 
-const isBusy = computed(() => chatStore.isBusy || isCreatingConversation.value)
+const isBusy = computed(
+  () => chatStore.isBusy || isCreatingConversation.value || isDeletingConversation.value,
+)
 const errorMessage = computed(() => localError.value ?? chatStore.errorMessage ?? charactersStore.error)
 const noticeMessage = computed(() => chatStore.noticeMessage)
 
@@ -142,6 +145,41 @@ async function onCreateConversation(): Promise<void> {
     localError.value = getSafeErrorMessage(err) || CREATE_CHAT_ERROR
   } finally {
     isCreatingConversation.value = false
+  }
+}
+
+async function onDeleteConversation(): Promise<void> {
+  const characterId = selectedCharacterId.value
+  const conversationId = selectedConversationId.value
+  if (!characterId || !conversationId || isDeletingConversation.value) return
+
+  const conversation = conversations.value.find((item) => item.id === conversationId)
+  const index = conversations.value.findIndex((item) => item.id === conversationId)
+  const label = conversation
+    ? formatConversationLabel(conversation.title, conversation.created_at, index)
+    : 'этот чат'
+  const confirmed = window.confirm(
+    `Удалить чат «${label}»? Все сообщения этого чата будут удалены.`,
+  )
+  if (!confirmed) return
+
+  clearLocalError()
+  isDeletingConversation.value = true
+  try {
+    await deleteConversation(conversationId)
+    if (charactersStore.selectedCharacterId !== characterId) return
+
+    await charactersStore.loadConversations(characterId)
+    if (charactersStore.selectedCharacterId !== characterId) return
+
+    chatStore.reset()
+    const nextId = charactersStore.conversations[0]?.id ?? null
+    charactersStore.selectConversation(nextId)
+    await syncChatToSelection(nextId)
+  } catch (err) {
+    localError.value = getSafeErrorMessage(err) || 'Не удалось удалить чат. Попробуйте ещё раз.'
+  } finally {
+    isDeletingConversation.value = false
   }
 }
 
@@ -269,14 +307,24 @@ async function onFeedbackClick(event: MouseEvent): Promise<void> {
     <div v-if="hasSelectedCharacter" class="chat-panel__picker" aria-label="Выбор чата">
       <div class="chat-panel__picker-top">
         <label class="chat-panel__picker-label" for="conversation-picker">Чат</label>
-        <button
-          type="button"
-          class="chat-panel__new-chat"
-          :disabled="isCreatingConversation"
-          @click="onCreateConversation"
-        >
-          {{ isCreatingConversation ? 'Создаём…' : 'Новый чат' }}
-        </button>
+        <div class="chat-panel__picker-actions">
+          <button
+            type="button"
+            class="chat-panel__new-chat"
+            :disabled="isCreatingConversation || isDeletingConversation"
+            @click="onCreateConversation"
+          >
+            {{ isCreatingConversation ? 'Создаём…' : 'Новый чат' }}
+          </button>
+          <button
+            type="button"
+            class="chat-panel__delete-chat"
+            :disabled="!hasSelectedConversation || isDeletingConversation || isCreatingConversation"
+            @click="onDeleteConversation"
+          >
+            {{ isDeletingConversation ? 'Удаляем…' : 'Удалить чат' }}
+          </button>
+        </div>
       </div>
 
       <div v-if="hasConversations" class="chat-panel__picker-row">
@@ -284,7 +332,7 @@ async function onFeedbackClick(event: MouseEvent): Promise<void> {
           id="conversation-picker"
           class="chat-panel__select"
           :value="selectedConversationId ?? ''"
-          :disabled="isCreatingConversation"
+          :disabled="isCreatingConversation || isDeletingConversation"
           @change="onSelectConversation(($event.target as HTMLSelectElement).value)"
         >
           <option v-if="!selectedConversationId" value="" disabled>
@@ -298,9 +346,6 @@ async function onFeedbackClick(event: MouseEvent): Promise<void> {
             {{ formatConversationLabel(conversation.title, conversation.created_at, index) }}
           </option>
         </select>
-        <p class="chat-panel__picker-hint">
-          У персонажа может быть несколько чатов. История ниже — для выбранного чата.
-        </p>
       </div>
 
       <p v-else class="chat-panel__picker-empty">
@@ -475,20 +520,21 @@ async function onFeedbackClick(event: MouseEvent): Promise<void> {
   border-color: var(--color-primary);
 }
 
-.chat-panel__picker-hint {
-  margin: 0;
-  font: 400 11px/16px var(--font-sans);
-  color: var(--color-on-surface-variant);
-  min-width: 0;
-}
-
 .chat-panel__picker-empty {
   margin: 0;
   font: 400 12px/18px var(--font-sans);
   color: var(--color-on-surface-variant);
 }
 
+.chat-panel__picker-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+
 .chat-panel__new-chat,
+.chat-panel__delete-chat,
 .chat-panel__create-cta {
   border: 1px solid var(--color-outline-variant);
   border-radius: var(--radius-sm);
@@ -499,13 +545,24 @@ async function onFeedbackClick(event: MouseEvent): Promise<void> {
   cursor: pointer;
 }
 
+.chat-panel__delete-chat {
+  color: var(--color-error);
+  border-color: color-mix(in srgb, var(--color-error) 45%, var(--color-outline-variant));
+}
+
 .chat-panel__new-chat:hover:not(:disabled),
 .chat-panel__create-cta:hover:not(:disabled) {
   border-color: var(--color-primary);
   color: var(--color-primary);
 }
 
+.chat-panel__delete-chat:hover:not(:disabled) {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
 .chat-panel__new-chat:disabled,
+.chat-panel__delete-chat:disabled,
 .chat-panel__create-cta:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -575,6 +632,16 @@ async function onFeedbackClick(event: MouseEvent): Promise<void> {
 
   .chat-panel__select {
     max-width: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .chat-panel__new-chat,
+  .chat-panel__delete-chat,
+  .chat-panel__create-cta {
+    /* Comfortable touch targets on phones. */
+    min-height: 44px;
+    padding: 11px 14px;
   }
 }
 </style>

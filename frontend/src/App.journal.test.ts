@@ -163,7 +163,7 @@ beforeEach(() => {
   listMessagesMock.mockResolvedValue({ messages: [] })
 })
 
-async function mountApp() {
+async function mountApp({ openCharacterTab = true } = {}) {
   const wrapper = mount(App)
   await flushPromises()
   // App deliberately does not auto-select a character (no hidden default).
@@ -172,14 +172,30 @@ async function mountApp() {
     charactersStore.selectCharacter('char-1')
     await flushPromises()
   }
+  if (openCharacterTab) {
+    // The journal lives on the full-width "Персонаж" page now.
+    const tab = wrapper
+      .findAll('[role="tab"]')
+      .find((node) => node.text().trim() === 'Персонаж')
+    expect(tab).toBeTruthy()
+    await tab!.trigger('click')
+    await flushPromises()
+  }
   return wrapper
 }
 
 describe('App journal wiring', () => {
   it('does not render the emotion journal without a selected character', async () => {
     listCharactersMock.mockResolvedValue({ items: [] })
-    const wrapper = await mountApp()
+    const wrapper = await mountApp({ openCharacterTab: false })
 
+    expect(wrapper.findComponent(EmotionJournal).exists()).toBe(false)
+  })
+
+  it('keeps the journal off the chat page', async () => {
+    const wrapper = await mountApp({ openCharacterTab: false })
+
+    // Default tab after selecting is "Чат"; the journal is not shown there.
     expect(wrapper.findComponent(EmotionJournal).exists()).toBe(false)
   })
 

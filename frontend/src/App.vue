@@ -4,7 +4,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import ChatView from '@/components/chat/ChatView.vue'
 import CharacterPanel from '@/components/character/CharacterPanel.vue'
 import EmotionJournal from '@/components/character/EmotionJournal.vue'
-import AppTabs from '@/components/common/AppTabs.vue'
+import AppNav from '@/components/common/AppNav.vue'
 import MemoryTab from '@/components/tabs/MemoryTab.vue'
 import NewsTab from '@/components/tabs/NewsTab.vue'
 import StyleTab from '@/components/tabs/StyleTab.vue'
@@ -19,16 +19,10 @@ import { useChatStore } from '@/stores/chat'
 import { useMoodStore } from '@/stores/mood'
 import type { Character, CharacterCreateRequest, CharacterUpdateRequest } from '@/types/character'
 
-interface AppTabItem {
-  id: string
-  label: string
-  disabled?: boolean
-}
-
 type CharacterFormMode = 'create' | 'edit'
 
-const mobileTab = ref('characters')
-const panelTab = ref('characters')
+/** All sections are full-width pages reached from the top navigation. */
+const activeTab = ref('characters')
 
 const charactersStore = useCharactersStore()
 const chatStore = useChatStore()
@@ -45,14 +39,8 @@ const hasSelectedCharacter = computed(() => !!selectedCharacterId.value)
 
 onMounted(async () => {
   await charactersStore.loadCharacters()
-  // No hidden default character: if none exist, stay on the characters screen.
-  if (charactersStore.selectedCharacterId) {
-    mobileTab.value = 'chat'
-    panelTab.value = 'memory'
-  } else {
-    mobileTab.value = 'characters'
-    panelTab.value = 'characters'
-  }
+  // No hidden default character: if none exist, stay on the characters page.
+  activeTab.value = charactersStore.selectedCharacterId ? 'chat' : 'characters'
 })
 
 watch(
@@ -68,7 +56,7 @@ watch(
   { immediate: true },
 )
 
-const mobileTabs = computed<AppTabItem[]>(() => [
+const appTabs = computed<{ id: string; label: string }[]>(() => [
   { id: 'chat', label: 'Чат' },
   { id: 'character', label: 'Персонаж' },
   { id: 'characters', label: 'Персонажи' },
@@ -79,38 +67,10 @@ const mobileTabs = computed<AppTabItem[]>(() => [
   { id: 'settings', label: 'Настройки' },
 ])
 
-const panelTabs = computed<AppTabItem[]>(() => [
-  { id: 'characters', label: 'Персонажи' },
-  { id: 'lore', label: 'Лор' },
-  { id: 'memory', label: 'Память' },
-  { id: 'news', label: 'Новости' },
-  { id: 'style', label: 'Стиль' },
-  { id: 'settings', label: 'Настройки' },
-])
-
-const panelTabIds = computed(() => new Set(panelTabs.value.map((tab) => tab.id)))
-
-const showChatOnMobile = computed(() => mobileTab.value === 'chat')
-const showCharacterOnMobile = computed(() => mobileTab.value === 'character')
-const showPanelsOnMobile = computed(() => panelTabIds.value.has(mobileTab.value))
-
-const activePanelTab = computed({
-  get: () => (panelTabIds.value.has(mobileTab.value) ? mobileTab.value : panelTab.value),
-  set: (value: string) => {
-    panelTab.value = value
-    if (mobileTab.value !== 'chat' && mobileTab.value !== 'character') {
-      mobileTab.value = value
-    }
-  },
-})
-
 const activeCharacter = computed(() => charactersStore.selectedCharacter)
 
-function selectMobileTab(id: string): void {
-  mobileTab.value = id
-  if (panelTabIds.value.has(id)) {
-    panelTab.value = id
-  }
+function selectTab(id: string): void {
+  activeTab.value = id
 }
 
 function openCreateCharacter(): void {
@@ -137,10 +97,7 @@ function selectCharacter(characterId: string): void {
   actionError.value = null
   charactersStore.selectCharacter(characterId)
   // ChatPanel loads conversations for the selected character.
-  mobileTab.value = 'chat'
-  if (panelTab.value === 'characters') {
-    panelTab.value = 'memory'
-  }
+  activeTab.value = 'chat'
 }
 
 async function handleCharacterSubmit(payload: CharacterCreateRequest | CharacterUpdateRequest): Promise<void> {
@@ -160,8 +117,7 @@ async function handleCharacterSubmit(payload: CharacterCreateRequest | Character
     await charactersStore.loadCharacters()
     charactersStore.selectCharacter(response.character.id)
     closeCharacterForm()
-    mobileTab.value = 'chat'
-    panelTab.value = 'memory'
+    activeTab.value = 'chat'
   } catch (err) {
     formError.value = getSafeErrorMessage(err)
   } finally {
@@ -188,8 +144,7 @@ async function handleDeleteCharacter(characterId: string): Promise<void> {
     }
     await charactersStore.loadCharacters()
     if (!charactersStore.hasCharacters) {
-      mobileTab.value = 'characters'
-      panelTab.value = 'characters'
+      activeTab.value = 'characters'
     }
   } catch (err) {
     actionError.value = getSafeErrorMessage(err)
@@ -235,154 +190,159 @@ async function retryLoadCharacters(): Promise<void> {
       </div>
     </header>
 
-    <div class="mobile-nav" aria-label="Навигация по разделам">
-      <AppTabs
-        :tabs="mobileTabs"
-        :model-value="mobileTab"
-        aria-label="Разделы приложения"
-        @update:model-value="selectMobileTab"
-      >
-        <template v-for="tab in mobileTabs" :key="tab.id" #[tab.id]>
-          <span class="mobile-nav__panel-anchor" />
-        </template>
-      </AppTabs>
-    </div>
+    <AppNav
+      :items="appTabs"
+      :model-value="activeTab"
+      @update:model-value="selectTab"
+    />
 
     <main class="app-main">
-      <section
-        class="chat-area"
-        :class="{ 'chat-area--mobile-hidden': !showChatOnMobile }"
-        aria-label="Чат"
-      >
-        <div class="chat-area__surface">
-          <ChatView v-if="hasSelectedCharacter" />
-          <div v-else class="panel-placeholder panel-placeholder--chat" role="status">
-            <p class="panel-placeholder__eyebrow">Чат</p>
-            <h2 class="panel-placeholder__title">Выберите персонажа</h2>
-            <p class="panel-placeholder__text">
-              Создайте персонажа или выберите его в разделе «Персонажи», чтобы начать новый чат.
-            </p>
-            <button
-              type="button"
-              class="app-action app-action--primary"
-              @click="mobileTab = 'characters'; panelTab = 'characters'"
-            >
-              Перейти к персонажам
-            </button>
-          </div>
-        </div>
-      </section>
+      <div class="app-main__content">
+        <template v-if="activeTab === 'chat'">
+          <section class="page page--chat" aria-label="Чат">
+            <ChatView v-if="hasSelectedCharacter" />
+            <div v-else class="panel-placeholder panel-placeholder--page" role="status">
+              <p class="panel-placeholder__eyebrow">Чат</p>
+              <h2 class="panel-placeholder__title">Выберите персонажа</h2>
+              <p class="panel-placeholder__text">
+                Создайте персонажа или выберите его на странице «Персонажи», чтобы начать новый чат.
+              </p>
+              <button
+                type="button"
+                class="app-action app-action--primary"
+                @click="selectTab('characters')"
+              >
+                Перейти к персонажам
+              </button>
+            </div>
+          </section>
+        </template>
 
-      <aside
-        class="side-area"
-        :class="{ 'side-area--mobile-hidden': showChatOnMobile }"
-        aria-label="Панель персонажа и разделы"
-      >
-        <section
-          class="character-panel-slot"
-          :class="{ 'character-panel-slot--mobile-hidden': !showCharacterOnMobile && !(!showChatOnMobile && !showPanelsOnMobile) }"
-          aria-label="Персонаж"
-        >
-          <CharacterPanel>
-            <template #journal>
-              <EmotionJournal
-                v-if="hasSelectedCharacter"
-                :entries="moodStore.journal"
-                :loading="moodStore.isLoading && moodStore.journal.length === 0"
-                :error="moodStore.journal.length === 0 ? moodStore.error : null"
-              />
-            </template>
-          </CharacterPanel>
-        </section>
-
-        <section
-          class="tabs-area"
-          :class="{ 'tabs-area--mobile-hidden': !showPanelsOnMobile }"
-          aria-label="Разделы"
-        >
-          <AppTabs
-            :tabs="panelTabs"
-            :model-value="activePanelTab"
-            aria-label="Персонажи, лор, память, новости, стиль и настройки"
-            @update:model-value="activePanelTab = $event"
-          >
-            <template #characters>
-              <div class="characters-screen">
-                <p v-if="actionError" class="characters-screen__error" role="alert">
-                  {{ actionError }}
-                </p>
-
-                <CharacterList
-                  :characters="charactersStore.characters"
-                  :selected-character-id="selectedCharacterId"
-                  :loading="charactersStore.isLoadingCharacters"
-                  :error="charactersStore.error"
-                  @select="selectCharacter"
-                  @create="openCreateCharacter"
-                  @edit="openEditCharacter"
-                  @delete="handleDeleteCharacter"
-                  @retry="retryLoadCharacters"
+        <template v-if="activeTab === 'character'">
+          <section class="page page--character" aria-label="Персонаж">
+            <CharacterPanel v-if="hasSelectedCharacter">
+              <template #journal>
+                <EmotionJournal
+                  :entries="moodStore.journal"
+                  :loading="moodStore.isLoading && moodStore.journal.length === 0"
+                  :error="moodStore.journal.length === 0 ? moodStore.error : null"
                 />
-              </div>
-            </template>
+              </template>
+            </CharacterPanel>
+            <div v-else class="panel-placeholder panel-placeholder--page" role="status">
+              <p class="panel-placeholder__eyebrow">Персонаж</p>
+              <h2 class="panel-placeholder__title">Сначала выберите персонажа</h2>
+              <p class="panel-placeholder__text">
+                Профиль, настроение и дневник настроения доступны для выбранного персонажа.
+              </p>
+              <button
+                type="button"
+                class="app-action app-action--primary"
+                @click="selectTab('characters')"
+              >
+                Перейти к персонажам
+              </button>
+            </div>
+          </section>
+        </template>
 
-            <template #lore>
-              <div v-if="!hasSelectedCharacter" class="panel-placeholder panel-placeholder--tab">
-                <p class="panel-placeholder__eyebrow">Лор</p>
-                <h2 class="panel-placeholder__title">Сначала выберите персонажа</h2>
-                <p class="panel-placeholder__text">
-                  Предложения по лору доступны в контексте выбранного персонажа.
-                </p>
-              </div>
-              <LoreSuggestionsPanel v-else />
-            </template>
+        <template v-if="activeTab === 'characters'">
+          <section class="page page--characters" aria-label="Персонажи">
+            <p v-if="actionError" class="page__error" role="alert">{{ actionError }}</p>
+            <CharacterList
+              :characters="charactersStore.characters"
+              :selected-character-id="selectedCharacterId"
+              :loading="charactersStore.isLoadingCharacters"
+              :error="charactersStore.error"
+              @select="selectCharacter"
+              @create="openCreateCharacter"
+              @edit="openEditCharacter"
+              @delete="handleDeleteCharacter"
+              @retry="retryLoadCharacters"
+            />
+          </section>
+        </template>
 
-            <template #memory>
-              <div v-if="!hasSelectedCharacter" class="panel-placeholder panel-placeholder--tab">
-                <p class="panel-placeholder__eyebrow">Память</p>
-                <h2 class="panel-placeholder__title">Сначала выберите персонажа</h2>
-                <p class="panel-placeholder__text">
-                  Память хранится отдельно для каждого персонажа.
-                </p>
-              </div>
-              <MemoryTab v-else />
-            </template>
+        <template v-if="activeTab === 'lore'">
+          <section class="page" aria-label="Лор">
+            <div v-if="!hasSelectedCharacter" class="panel-placeholder panel-placeholder--page">
+              <p class="panel-placeholder__eyebrow">Лор</p>
+              <h2 class="panel-placeholder__title">Сначала выберите персонажа</h2>
+              <p class="panel-placeholder__text">
+                Предложения по лору доступны в контексте выбранного персонажа.
+              </p>
+              <button type="button" class="app-action app-action--primary" @click="selectTab('characters')">
+                Перейти к персонажам
+              </button>
+            </div>
+            <LoreSuggestionsPanel v-else />
+          </section>
+        </template>
 
-            <template #news>
-              <div v-if="!hasSelectedCharacter" class="panel-placeholder panel-placeholder--tab">
-                <p class="panel-placeholder__eyebrow">Новости</p>
-                <h2 class="panel-placeholder__title">Сначала выберите персонажа</h2>
-                <p class="panel-placeholder__text">
-                  Новости и источники настраиваются для выбранного персонажа.
-                </p>
-              </div>
-              <NewsTab v-else />
-            </template>
+        <template v-if="activeTab === 'memory'">
+          <section class="page" aria-label="Память">
+            <div v-if="!hasSelectedCharacter" class="panel-placeholder panel-placeholder--page">
+              <p class="panel-placeholder__eyebrow">Память</p>
+              <h2 class="panel-placeholder__title">Сначала выберите персонажа</h2>
+              <p class="panel-placeholder__text">
+                Память хранится отдельно для каждого персонажа.
+              </p>
+              <button type="button" class="app-action app-action--primary" @click="selectTab('characters')">
+                Перейти к персонажам
+              </button>
+            </div>
+            <MemoryTab v-else />
+          </section>
+        </template>
 
-            <template #style>
-              <div v-if="!hasSelectedCharacter" class="panel-placeholder panel-placeholder--tab">
-                <p class="panel-placeholder__eyebrow">Стиль</p>
-                <h2 class="panel-placeholder__title">Сначала выберите персонажа</h2>
-                <p class="panel-placeholder__text">
-                  Стиль общения настраивается отдельно для каждого персонажа.
-                </p>
-              </div>
-              <StyleTab v-else />
-            </template>
+        <template v-if="activeTab === 'news'">
+          <section class="page" aria-label="Новости">
+            <div v-if="!hasSelectedCharacter" class="panel-placeholder panel-placeholder--page">
+              <p class="panel-placeholder__eyebrow">Новости</p>
+              <h2 class="panel-placeholder__title">Сначала выберите персонажа</h2>
+              <p class="panel-placeholder__text">
+                Новости и источники настраиваются для выбранного персонажа.
+              </p>
+              <button type="button" class="app-action app-action--primary" @click="selectTab('characters')">
+                Перейти к персонажам
+              </button>
+            </div>
+            <NewsTab v-else />
+          </section>
+        </template>
 
-            <template #settings>
-              <div v-if="!hasSelectedCharacter" class="panel-placeholder panel-placeholder--tab">
-                <p class="panel-placeholder__eyebrow">Настройки</p>
-                <h2 class="panel-placeholder__title">Сначала выберите персонажа</h2>
-                <p class="panel-placeholder__text">
-                  Настройки источников новостей применяются к выбранному персонажу.
-                </p>
-              </div>
-              <SettingsTab v-else />
-            </template>
-          </AppTabs>
-        </section>
-      </aside>
+        <template v-if="activeTab === 'style'">
+          <section class="page" aria-label="Стиль">
+            <div v-if="!hasSelectedCharacter" class="panel-placeholder panel-placeholder--page">
+              <p class="panel-placeholder__eyebrow">Стиль</p>
+              <h2 class="panel-placeholder__title">Сначала выберите персонажа</h2>
+              <p class="panel-placeholder__text">
+                Стиль общения настраивается отдельно для каждого персонажа.
+              </p>
+              <button type="button" class="app-action app-action--primary" @click="selectTab('characters')">
+                Перейти к персонажам
+              </button>
+            </div>
+            <StyleTab v-else />
+          </section>
+        </template>
+
+        <template v-if="activeTab === 'settings'">
+          <section class="page" aria-label="Настройки">
+            <div v-if="!hasSelectedCharacter" class="panel-placeholder panel-placeholder--page">
+              <p class="panel-placeholder__eyebrow">Настройки</p>
+              <h2 class="panel-placeholder__title">Сначала выберите персонажа</h2>
+              <p class="panel-placeholder__text">
+                Настройки источников новостей применяются к выбранному персонажу.
+              </p>
+              <button type="button" class="app-action app-action--primary" @click="selectTab('characters')">
+                Перейти к персонажам
+              </button>
+            </div>
+            <SettingsTab v-else />
+          </section>
+        </template>
+      </div>
     </main>
 
     <CharacterFormDialog
@@ -471,98 +431,72 @@ async function retryLoadCharacters(): Promise<void> {
   white-space: nowrap;
 }
 
-.mobile-nav {
-  display: none;
-  flex: none;
-  background: var(--color-surface);
-  border-bottom: 1px solid var(--color-divider);
-}
-
-.mobile-nav__panel-anchor {
-  display: none;
-}
-
 .app-main {
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.95fr);
-  gap: 0;
+  display: flex;
+  flex-direction: column;
   width: min(100%, 1680px);
   margin: 0 auto;
   overflow: hidden;
 }
 
-.chat-area {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: var(--space-lg);
-  padding-right: calc(var(--space-lg) / 2);
-}
-
-.chat-area__surface {
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
+.app-main__content {
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--color-surface);
-  border: 1px solid var(--color-outline-variant);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  box-shadow: 0 1px 2px rgba(36, 31, 24, 0.04);
+  overflow: auto;
 }
 
-.side-area {
+/* Full-width page for whichever section the top navigation selects. */
+.page {
+  flex: 1;
   min-width: 0;
   min-height: 0;
+  padding: var(--space-lg);
   display: flex;
   flex-direction: column;
   gap: var(--space-lg);
+}
+
+.page--chat {
   padding: var(--space-lg);
-  padding-left: calc(var(--space-lg) / 2);
-  overflow: auto;
 }
 
-.character-panel-slot,
-.tabs-area {
-  min-width: 0;
-  background: var(--color-surface);
-  border: 1px solid var(--color-outline-variant);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  box-shadow: 0 1px 2px rgba(36, 31, 24, 0.04);
-}
-
-.character-panel-slot {
-  flex: none;
-}
-
-.tabs-area {
-  flex: 1;
-  min-height: 280px;
-  display: flex;
-  flex-direction: column;
-}
-
-.tabs-area :deep(.app-tabs) {
-  flex: 1;
+/* Chat keeps its own framed surface, everything else reads as a page. */
+.page--chat > .chat-view,
+.page--chat > div {
   min-height: 0;
 }
 
-.tabs-area :deep(.app-tabs__panels) {
-  overflow: auto;
+.page--character :deep(.character-panel) {
+  width: 100%;
+  max-width: 980px;
+  /* Center the card in the full-width page. */
+  margin-inline: auto;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: 0 1px 2px rgba(36, 31, 24, 0.04);
+}
+
+.page--characters :deep(.character-list) {
+  max-width: 980px;
+}
+
+.page__error {
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-error);
+  border-radius: var(--radius-sm);
+  background: var(--color-error-container);
+  color: var(--color-on-error-container);
+  font: 400 13px/20px var(--font-sans);
 }
 
 .panel-placeholder {
   padding: var(--space-xl);
-}
-
-.panel-placeholder--tab {
-  min-height: 220px;
 }
 
 .panel-placeholder__eyebrow {
@@ -643,61 +577,19 @@ async function retryLoadCharacters(): Promise<void> {
     display: none;
   }
 
-  .mobile-nav {
-    display: block;
-  }
-
-  .mobile-nav :deep(.app-tabs__panels) {
-    display: none;
-  }
-
-  .mobile-nav :deep(.app-tabs__list) {
-    padding: 0 var(--space-sm);
-  }
-
   .app-main {
-    display: flex;
-    flex-direction: column;
     width: 100%;
-    min-height: 0;
-    overflow: hidden;
   }
 
-  .chat-area,
-  .side-area {
+  .page {
     padding: var(--space-md);
-  }
-
-  .chat-area {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    padding-bottom: calc(var(--space-sm) + env(safe-area-inset-bottom, 0px));
-  }
-
-  .chat-area__surface {
-    flex: 1;
-    min-height: 0;
-    height: auto;
-  }
-
-  .side-area {
-    flex: 1;
-    min-height: 0;
-    gap: var(--space-md);
-    overflow: auto;
     padding-bottom: calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
+    gap: var(--space-md);
   }
 
-  .tabs-area {
-    min-height: 220px;
-  }
-
-  .chat-area--mobile-hidden,
-  .side-area--mobile-hidden,
-  .character-panel-slot--mobile-hidden,
-  .tabs-area--mobile-hidden {
-    display: none !important;
+  .page--character :deep(.character-panel),
+  .page--characters :deep(.character-list) {
+    max-width: none;
   }
 }
 
@@ -717,18 +609,12 @@ async function retryLoadCharacters(): Promise<void> {
     display: none;
   }
 
-  .chat-area,
-  .side-area {
+  .page {
     padding: var(--space-sm);
+    padding-bottom: calc(var(--space-sm) + env(safe-area-inset-bottom, 0px));
   }
 
-  .chat-area {
-    padding-bottom: calc(var(--space-xs) + env(safe-area-inset-bottom, 0px));
-  }
-
-  .chat-area__surface,
-  .character-panel-slot,
-  .tabs-area {
+  .page--character :deep(.character-panel) {
     border-radius: var(--radius-md);
   }
 
@@ -743,41 +629,17 @@ async function retryLoadCharacters(): Promise<void> {
     line-height: 26px;
   }
 
-  .chat-area,
-  .side-area {
+  .page {
     padding: 6px;
+    padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
   }
 
-  .chat-area {
-    padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .chat-area__surface,
-  .character-panel-slot,
-  .tabs-area {
+  .page--character :deep(.character-panel) {
     border-radius: var(--radius-sm);
   }
 }
 
-.characters-screen {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-lg);
-  padding: var(--space-lg);
-  min-width: 0;
-}
-
-.characters-screen__error {
-  margin: 0;
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--color-error);
-  border-radius: var(--radius-sm);
-  background: var(--color-error-container);
-  color: var(--color-on-error-container);
-  font: 400 13px/20px var(--font-sans);
-}
-
-.panel-placeholder--chat {
+.panel-placeholder--page {
   margin: auto;
   max-width: 34rem;
 }

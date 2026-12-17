@@ -33,14 +33,14 @@ const props = withDefaults(
     loading?: boolean
     /** User-safe error message to display. */
     error?: string | null
-    /** Whether the journal is expanded; defaults to open. */
+    /** Whether the journal is expanded; collapsed by default to save space. */
     expanded?: boolean
   }>(),
   {
     entries: () => [],
     loading: false,
     error: null,
-    expanded: true,
+    expanded: false,
   },
 )
 
